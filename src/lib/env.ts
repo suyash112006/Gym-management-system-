@@ -7,6 +7,7 @@ import { z } from "zod";
 const publicEnvironmentSchema = z.object({
   NEXT_PUBLIC_APP_URL: z.string().url().optional(),
   NEXT_PUBLIC_SUPABASE_URL: z.string().url().optional(),
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(1).optional(),
 });
 
@@ -27,8 +28,18 @@ function configuredValue(value: string | undefined) {
 export const publicEnv = publicEnvironmentSchema.parse({
   NEXT_PUBLIC_APP_URL: configuredValue(process.env.NEXT_PUBLIC_APP_URL),
   NEXT_PUBLIC_SUPABASE_URL: configuredValue(process.env.NEXT_PUBLIC_SUPABASE_URL),
+  NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: configuredValue(
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+  ),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: configuredValue(process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
 });
+
+export function getPublicSupabaseKey() {
+  return (
+    publicEnv.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+    publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY
+  );
+}
 
 export function getServerEnv() {
   return serverEnvironmentSchema.parse({
@@ -42,9 +53,7 @@ export function getServerEnv() {
 }
 
 export function hasSupabasePublicConfig() {
-  return Boolean(
-    publicEnv.NEXT_PUBLIC_SUPABASE_URL && publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY,
-  );
+  return Boolean(publicEnv.NEXT_PUBLIC_SUPABASE_URL && getPublicSupabaseKey());
 }
 
 export function hasSupabaseServiceConfig() {

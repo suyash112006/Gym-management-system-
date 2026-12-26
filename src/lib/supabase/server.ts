@@ -3,6 +3,7 @@ import "server-only";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
 import {
+  getPublicSupabaseKey,
   getServerEnv,
   hasSupabasePublicConfig,
   hasSupabaseServiceConfig,
@@ -20,7 +21,7 @@ export function getServerSupabaseClient(): SupabaseClient | null {
 
   return createClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL!,
-    publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    getPublicSupabaseKey()!,
     {
       auth: {
         autoRefreshToken: false,

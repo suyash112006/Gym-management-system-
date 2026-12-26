@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
 import { safeRedirectPath, sha256Hex } from "@/lib/route-hash";
+import { updateSession } from "@/utils/supabase/middleware";
 
 const PROTECTED_PREFIXES = [
   "/dashboard",
@@ -108,13 +109,20 @@ export async function proxy(request: NextRequest) {
   // Fail closed for direct unauthenticated access to protected routes when auth is enforced
   // (explicit PLEXUS_ENFORCE_AUTH=true, or production builds with Supabase configured).
   const hasSupabase = Boolean(
-    process.env.NEXT_PUBLIC_SUPABASE_URL && process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
+    process.env.NEXT_PUBLIC_SUPABASE_URL &&
+      (process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY),
   );
   const enforceAuth =
     process.env.PLEXUS_ENFORCE_AUTH === "true" ||
     (process.env.NODE_ENV === "production" && hasSupabase);
 
-  if (protectedRoute && enforceAuth && !hasAuthSessionCookie(request)) {
+  // Refresh Supabase SSR session cookies when configured.
+  const { response, hasUser } = hasSupabase
+    ? await updateSession(request)
+    : { response: NextResponse.next(), hasUser: false };
+
+  if (protectedRoute && enforceAuth && !hasUser && !hasAuthSessionCookie(request)) {
     const loginUrl = new URL("/login", request.url);
     loginUrl.searchParams.set("next", safeRedirectPath(pathname));
     const redirectResponse = NextResponse.redirect(loginUrl);
@@ -122,7 +130,6 @@ export async function proxy(request: NextRequest) {
     return redirectResponse;
   }
 
-  const response = NextResponse.next();
   applySecurityHeaders(response, pathname, integrityHash);
   if (protectedRoute && !enforceAuth) {
     response.headers.set("X-Plexus-Auth-Mode", "demo-local");

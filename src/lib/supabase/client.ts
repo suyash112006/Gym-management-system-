@@ -2,7 +2,7 @@
 
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 
-import { hasSupabasePublicConfig, publicEnv } from "@/lib/env";
+import { getPublicSupabaseKey, hasSupabasePublicConfig, publicEnv } from "@/lib/env";
 
 let browserClient: SupabaseClient | null | undefined;
 
@@ -23,7 +23,7 @@ export function getBrowserSupabaseClient(): SupabaseClient | null {
 
   browserClient = createClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL!,
-    publicEnv.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    getPublicSupabaseKey()!,
     {
       auth: {
         persistSession: true,
