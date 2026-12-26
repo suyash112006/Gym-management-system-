@@ -17,9 +17,10 @@ const payloadSchema = z.object({
   members: z.array(memberSchema).max(200),
 });
 
+const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
 const N8N_REMINDER_URL =
   process.env.N8N_EXPIRY_REMINDER_WEBHOOK_URL ||
-  "http://localhost:5678/webhook/plexus-expiry-reminder";
+  `${N8N_BASE}/webhook/plexus-expiry-reminder`;
 
 export async function POST(request: Request) {
   const rate = checkRateLimit(`expiry-rem:${getClientIp(request)}`, 20, 60_000);

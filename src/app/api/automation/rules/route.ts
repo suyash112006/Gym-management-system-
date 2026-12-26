@@ -56,9 +56,10 @@ const DEFAULT_RULES: RuleMap = {
 
 const STORE_DIR = path.join(process.cwd(), ".local-db");
 const STORE_PATH = path.join(STORE_DIR, "automation-rules.json");
+const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
 const N8N_RULE_WEBHOOK =
   process.env.N8N_RULE_DISPATCH_WEBHOOK_URL ||
-  "http://localhost:5678/webhook/plexus-rule-dispatch";
+  `${N8N_BASE}/webhook/plexus-rule-dispatch`;
 
 async function readState(): Promise<PersistedState> {
   try {

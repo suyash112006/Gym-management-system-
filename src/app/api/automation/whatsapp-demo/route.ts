@@ -8,9 +8,10 @@ const messageSchema = z.object({
   gymName: z.string().trim().max(120).optional(),
 });
 
+const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
 const N8N_WEBHOOK_URL =
   process.env.N8N_WHATSAPP_DEMO_WEBHOOK_URL ||
-  "http://localhost:5678/webhook/plexus-whatsapp-demo";
+  `${N8N_BASE}/webhook/plexus-whatsapp-demo`;
 
 export async function POST(request: Request) {
   const rate = checkRateLimit(`wa-demo:${getClientIp(request)}`, 60, 60_000);
