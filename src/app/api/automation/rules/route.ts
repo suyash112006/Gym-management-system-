@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@/lib/security";
+import { getServiceRoleSupabaseClient } from "@/lib/supabase/server";
 
 const ruleKeySchema = z.enum([
   "registrationConfirmation",
@@ -64,7 +65,75 @@ const STORE_DIR = process.env.VERCEL
   : path.join(process.cwd(), ".local-db");
 const STORE_PATH = path.join(STORE_DIR, "automation-rules.json");
 
-async function sendDirectWhatsApp(to: string, bodyText: string): Promise<{
+type GymPaymentDetails = {
+  upiId?: string;
+  accountHolderName?: string;
+  instructions?: string;
+  qrSignedUrl?: string;
+};
+
+async function fetchGymPaymentDetails(gymName?: string): Promise<GymPaymentDetails | null> {
+  const supabase = getServiceRoleSupabaseClient();
+  if (!supabase) return null;
+
+  try {
+    let gymId: string | null = null;
+    if (gymName?.trim()) {
+      const { data: matched } = await supabase
+        .from("gyms")
+        .select("id")
+        .ilike("name", gymName.trim())
+        .limit(1)
+        .maybeSingle();
+      gymId = (matched?.id as string | undefined) ?? null;
+    }
+
+    const query = supabase
+      .from("payment_settings")
+      .select("gym_id, upi_enabled, upi_id, account_holder_name, instructions, qr_storage_path")
+      .eq("upi_enabled", true);
+
+    const { data: ps } = gymId
+      ? await query.eq("gym_id", gymId).maybeSingle()
+      : await query.limit(1).maybeSingle();
+
+    if (!ps) return null;
+
+    let qrSignedUrl: string | undefined;
+    if (ps.qr_storage_path) {
+      const { data: signed } = await supabase.storage
+        .from("gym-payment-qr")
+        .createSignedUrl(ps.qr_storage_path as string, 3600);
+      qrSignedUrl = signed?.signedUrl;
+    }
+
+    return {
+      upiId: (ps.upi_id as string | null) ?? undefined,
+      accountHolderName: (ps.account_holder_name as string | null) ?? undefined,
+      instructions: (ps.instructions as string | null) ?? undefined,
+      qrSignedUrl,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function appendPaymentDetails(baseMessage: string, details: GymPaymentDetails | null): string {
+  if (!details || (!details.upiId && !details.accountHolderName && !details.instructions)) {
+    return baseMessage;
+  }
+  const lines = ["", "💳 *UPI Payment Details*"];
+  if (details.accountHolderName) lines.push(`- Account Name: ${details.accountHolderName}`);
+  if (details.upiId) lines.push(`- UPI ID: ${details.upiId}`);
+  if (details.instructions) lines.push(`- Instructions: ${details.instructions}`);
+  return `${baseMessage}\n${lines.join("\n")}`;
+}
+
+async function sendDirectWhatsApp(
+  to: string,
+  bodyText: string,
+  imageUrl?: string,
+): Promise<{
   sent: boolean;
   status: number;
   messageId?: string;
@@ -80,6 +149,24 @@ async function sendDirectWhatsApp(to: string, bodyText: string): Promise<{
     return { sent: false, status: 0 };
   }
 
+  const useImage = Boolean(imageUrl && bodyText.length <= 1024);
+  const payload = useImage
+    ? {
+        messaging_product: "whatsapp",
+        to: recipient,
+        type: "image",
+        image: {
+          link: imageUrl,
+          caption: bodyText,
+        },
+      }
+    : {
+        messaging_product: "whatsapp",
+        to: recipient,
+        type: "text",
+        text: { body: bodyText.slice(0, 4096) },
+      };
+
   try {
     const res = await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`, {
       method: "POST",
@@ -87,12 +174,7 @@ async function sendDirectWhatsApp(to: string, bodyText: string): Promise<{
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        messaging_product: "whatsapp",
-        to: recipient,
-        type: "text",
-        text: { body: bodyText.slice(0, 4096) },
-      }),
+      body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000),
     });
     const json = (await res.json().catch(() => ({}))) as {
@@ -218,17 +300,30 @@ export async function POST(request: Request) {
       executedAt?: string;
     };
 
+    const rulesWithQr = new Set([
+      "registrationConfirmation",
+      "paymentRejection",
+      "renewalReminder",
+      "expiryNotification",
+    ]);
+    const paymentDetails = rulesWithQr.has(key)
+      ? await fetchGymPaymentDetails(gymName)
+      : null;
+
     const appBase = (
       process.env.NEXT_PUBLIC_APP_URL || "https://gym-management-system-plum-mu.vercel.app"
     ).replace(/\/$/, "");
-    const rawMessage = (result.message ?? "Rule executed in n8n.").replaceAll(
-      "http://localhost:3000",
-      appBase,
+    const rawMessage = appendPaymentDetails(
+      (result.message ?? "Rule executed in n8n.").replaceAll(
+        "http://localhost:3000",
+        appBase,
+      ),
+      paymentDetails,
     );
 
     const targetPhone = recipientPhone?.trim() || process.env.WHATSAPP_TEST_RECIPIENT || "";
     const waResult = targetPhone
-      ? await sendDirectWhatsApp(targetPhone, rawMessage)
+      ? await sendDirectWhatsApp(targetPhone, rawMessage, paymentDetails?.qrSignedUrl)
       : { sent: false, status: 0 };
 
     const logEntry: RuleLog = {
