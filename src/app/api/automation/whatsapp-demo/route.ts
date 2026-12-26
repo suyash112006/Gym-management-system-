@@ -81,7 +81,7 @@ export async function POST(request: Request) {
       {
         ok: false,
         connected: false,
-        error: "Could not reach n8n at http://localhost:5678. Start n8n and make sure the \"gym\" workflow is active.",
+        error: `Could not reach n8n at ${N8N_BASE}. Start n8n and make sure the "gym" workflow is active.`,
       },
       { status: 503 },
     );

@@ -48,7 +48,7 @@ export async function POST(request: Request) {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(parsed.data),
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!res.ok) {
@@ -62,7 +62,7 @@ export async function POST(request: Request) {
     return Response.json(result, { headers: { "Cache-Control": "no-store" } });
   } catch {
     return Response.json(
-      { ok: false, error: "Could not reach n8n at http://localhost:5678. Ensure workflow \"gym\" is active." },
+      { ok: false, error: `Could not reach n8n at ${N8N_BASE}. Ensure workflow "gym" is active.` },
       { status: 503 },
     );
   }

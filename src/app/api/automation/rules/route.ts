@@ -180,7 +180,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, log: logEntry, logs: state.logs });
   } catch {
     return Response.json(
-      { ok: false, error: "Could not reach n8n at http://localhost:5678. Ensure workflow \"gym\" is active." },
+      { ok: false, error: `Could not reach n8n at ${N8N_BASE}. Ensure workflow "gym" is active.` },
       { status: 503 },
     );
   }
