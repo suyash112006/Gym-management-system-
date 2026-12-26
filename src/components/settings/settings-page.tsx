@@ -168,6 +168,9 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
     if (upiEnabled && (!qrImage || !upiId)) {
       return setError("Add your UPI ID and upload your gym's UPI QR before enabling UPI.");
     }
+    if (upiEnabled && !accountHolder) {
+      return setError("Enter the Account holder name before enabling UPI.");
+    }
     if (upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) {
       return setError("Enter a valid UPI ID, such as name@bank.");
     }
@@ -214,6 +217,18 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
               setSaving(false);
               return setError(`QR upload failed: ${uploadError.message}`);
             }
+          } else if (upiEnabled) {
+            // Check whether a QR already exists in payment_settings before enabling UPI.
+            const { data: existingSettings } = await client
+              .from("payment_settings")
+              .select("qr_storage_path")
+              .eq("gym_id", gymId)
+              .maybeSingle();
+            if (!existingSettings?.qr_storage_path) {
+              setSaving(false);
+              return setError("Please re-select your UPI QR image and click Save to upload it to Supabase Storage.");
+            }
+            storagePath = existingSettings.qr_storage_path as string;
           }
 
           const payload: Record<string, unknown> = {
