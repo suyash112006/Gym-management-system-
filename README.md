@@ -1,36 +1,45 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Plexus Fitness OS
 
-## Getting Started
+A responsive gym-owner dashboard and public member registration experience for the BrainPlexus gym automation project.
 
-First, run the development server:
+## Run locally
 
-```bash
+```powershell
+npm install
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Open [http://localhost:3000](http://localhost:3000). Without Supabase variables, the app opens a clearly labeled local demo workspace. Demo edits are saved to this browser's local storage and do not sync across devices.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Current experience
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+- Owner dashboard, member and plan management, payment review, invoices, renewals, attendance, reports, automation settings, and gym settings.
+- Public member registration and payment submission pages at `/join/{gym-slug}` and `/join/{gym-slug}/pay/{invoice-id}`.
+- UPI payment submissions remain pending until an owner manually reviews them. A QR image or UTR does not confirm a payment.
+- Owner sign-in, email verification, gym bootstrap, password recovery, and sign-out UI are available when Supabase Auth is configured.
+- The Supabase migration establishes tenant-scoped tables, RLS policies, and transactional payment approval/cash collection RPCs. See [requirements and deployment notes](docs/requirements.md).
 
-## Learn More
+## Connect Supabase
 
-To learn more about Next.js, take a look at the following resources:
+1. Create a Supabase project and copy `.env.example` to `.env.local`.
+2. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+3. Apply `supabase/migrations/0001_gym_automation.sql`.
+4. Enable email/password sign-in and configure Supabase email templates to send a six-digit signup OTP. Add the local and deployed `/auth/reset` callback URLs to the Auth redirect allow list.
+5. Restart the app and create an owner at `/register`.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+The browser UI currently uses local demo state for dashboard CRUD. Supabase Auth and the schema foundation are present, but dashboard and public portal reads/writes are not yet wired to the database, and QR/proof uploads are not yet stored in Supabase Storage. Do not use the demo data path as a production data source.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Integrations
 
-## Deploy on Vercel
+- `.env.example` lists the server-side Meta WhatsApp and n8n settings. Keep all secrets server-only.
+- WhatsApp live sending stays disabled unless `WHATSAPP_SEND_LIVE=true` is explicitly set.
+- The n8n endpoints validate a job token; workflow contracts are documented in [docs/n8n-workflows.md](docs/n8n-workflows.md). They do not approve payments.
+- No Razorpay or automatic UPI verification is part of this MVP.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Project commands
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+```powershell
+npm run lint
+npm run typecheck
+npm run build
+```

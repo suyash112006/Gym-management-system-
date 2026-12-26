@@ -1,0 +1,186 @@
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { z } from "zod";
+import { checkRateLimit, getClientIp } from "@/lib/security";
+
+const ruleKeySchema = z.enum([
+  "registrationConfirmation",
+  "paymentConfirmation",
+  "paymentRejection",
+  "renewalReminder",
+  "expiryNotification",
+  "dailyRevenueSummary",
+]);
+
+const toggleSchema = z.object({
+  mode: z.literal("toggle"),
+  key: ruleKeySchema,
+  enabled: z.boolean(),
+});
+
+const testSchema = z.object({
+  mode: z.literal("test"),
+  key: ruleKeySchema,
+  gymName: z.string().min(1).max(120).optional(),
+  sampleName: z.string().max(80).optional(),
+  sampleAmount: z.string().max(40).optional(),
+});
+
+const bodySchema = z.discriminatedUnion("mode", [toggleSchema, testSchema]);
+
+type RuleMap = Record<z.infer<typeof ruleKeySchema>, boolean>;
+type RuleLog = {
+  id: string;
+  key: string;
+  template: string;
+  idempotencyKey: string;
+  message: string;
+  status: "DISPATCHED_N8N" | "PAUSED";
+  at: string;
+};
+
+type PersistedState = {
+  rules: RuleMap;
+  logs: RuleLog[];
+  updatedAt: string;
+};
+
+const DEFAULT_RULES: RuleMap = {
+  registrationConfirmation: true,
+  paymentConfirmation: true,
+  paymentRejection: true,
+  renewalReminder: true,
+  expiryNotification: true,
+  dailyRevenueSummary: true,
+};
+
+const STORE_DIR = path.join(process.cwd(), ".local-db");
+const STORE_PATH = path.join(STORE_DIR, "automation-rules.json");
+const N8N_RULE_WEBHOOK =
+  process.env.N8N_RULE_DISPATCH_WEBHOOK_URL ||
+  "http://localhost:5678/webhook/plexus-rule-dispatch";
+
+async function readState(): Promise<PersistedState> {
+  try {
+    const raw = await readFile(STORE_PATH, "utf8");
+    const parsed = JSON.parse(raw) as Partial<PersistedState>;
+    return {
+      rules: { ...DEFAULT_RULES, ...(parsed.rules ?? {}) },
+      logs: Array.isArray(parsed.logs) ? parsed.logs.slice(0, 30) : [],
+      updatedAt: parsed.updatedAt ?? new Date().toISOString(),
+    };
+  } catch {
+    return {
+      rules: { ...DEFAULT_RULES },
+      logs: [],
+      updatedAt: new Date().toISOString(),
+    };
+  }
+}
+
+async function saveState(state: PersistedState): Promise<void> {
+  await mkdir(STORE_DIR, { recursive: true });
+  await writeFile(STORE_PATH, JSON.stringify(state, null, 2), "utf8");
+}
+
+export async function GET(request: Request) {
+  const rate = checkRateLimit(`auto-rules-get:${getClientIp(request)}`, 60, 60_000);
+  if (!rate.allowed) {
+    return Response.json({ error: "Too many requests." }, { status: 429 });
+  }
+  const state = await readState();
+  return Response.json(state, { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request) {
+  const rate = checkRateLimit(`auto-rules-post:${getClientIp(request)}`, 60, 60_000);
+  if (!rate.allowed) {
+    return Response.json(
+      { error: "Too many requests." },
+      { status: 429, headers: { "Retry-After": String(rate.retryAfterSeconds) } },
+    );
+  }
+
+  let raw: unknown;
+  try {
+    raw = await request.json();
+  } catch {
+    return Response.json({ error: "Expected JSON body." }, { status: 400 });
+  }
+
+  const parsed = bodySchema.safeParse(raw);
+  if (!parsed.success) {
+    return Response.json({ error: "Invalid automation request." }, { status: 400 });
+  }
+
+  const state = await readState();
+
+  if (parsed.data.mode === "toggle") {
+    state.rules[parsed.data.key] = parsed.data.enabled;
+    state.updatedAt = new Date().toISOString();
+    await saveState(state);
+    return Response.json({ ok: true, rules: state.rules, updatedAt: state.updatedAt });
+  }
+
+  // Test / dispatch mode — enforce toggle state on the server.
+  const { key, gymName, sampleName, sampleAmount } = parsed.data;
+  if (!state.rules[key]) {
+    return Response.json(
+      {
+        ok: false,
+        status: "PAUSED",
+        error: `Rule "${key}" is currently turned OFF on the server. Enable it before testing.`,
+      },
+      { status: 409 },
+    );
+  }
+
+  try {
+    const n8nRes = await fetch(N8N_RULE_WEBHOOK, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        ruleKey: key,
+        gymName: gymName ?? "Plexus Fitness Studio",
+        sampleName: sampleName ?? "Aarav Mehta",
+        sampleAmount: sampleAmount ?? "₹1,500",
+      }),
+      signal: AbortSignal.timeout(7000),
+    });
+
+    if (!n8nRes.ok) {
+      return Response.json(
+        { ok: false, error: `n8n webhook returned HTTP ${n8nRes.status}.` },
+        { status: 502 },
+      );
+    }
+
+    const result = (await n8nRes.json()) as {
+      template?: string;
+      idempotencyKey?: string;
+      message?: string;
+      executedAt?: string;
+    };
+
+    const logEntry: RuleLog = {
+      id: `run_${Date.now()}`,
+      key,
+      template: result.template ?? key,
+      idempotencyKey: result.idempotencyKey ?? `${key}:${Date.now()}`,
+      message: result.message ?? "Rule executed in n8n.",
+      status: "DISPATCHED_N8N",
+      at: result.executedAt ?? new Date().toISOString(),
+    };
+
+    state.logs = [logEntry, ...state.logs].slice(0, 30);
+    state.updatedAt = new Date().toISOString();
+    await saveState(state);
+
+    return Response.json({ ok: true, log: logEntry, logs: state.logs });
+  } catch {
+    return Response.json(
+      { ok: false, error: "Could not reach n8n at http://localhost:5678. Ensure workflow \"gym\" is active." },
+      { status: 503 },
+    );
+  }
+}

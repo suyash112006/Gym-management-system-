@@ -16,6 +16,8 @@
 # next.js
 /.next/
 /out/
+/scaffold-app/
+/tmp/
 
 # production
 /build
@@ -39,3 +41,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# Local runtime data (never commit)
+.local-db/
