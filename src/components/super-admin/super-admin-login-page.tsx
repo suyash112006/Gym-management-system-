@@ -4,6 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Eye, EyeOff, LockKeyhole, ShieldCheck } from "lucide-react";
+import { hasSupabasePublicConfig } from "@/lib/env";
 import { useSuperAdmin } from "@/components/providers/super-admin-store";
 import { Button } from "@/components/ui";
 
@@ -15,15 +16,21 @@ export function SuperAdminLoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const configured = hasSupabasePublicConfig();
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     setSubmitting(true);
-    const result = login(email, password);
+    const result = await login(email, password);
     if (!result.ok) {
       setError(result.error);
       setSubmitting(false);
+      return;
+    }
+    // Full navigation ensures the freshly written Supabase SSR cookie is sent to src/proxy.ts.
+    if (configured) {
+      window.location.assign("/super-admin/dashboard");
       return;
     }
     router.replace("/super-admin/dashboard");
@@ -98,12 +105,14 @@ export function SuperAdminLoginPage() {
             </Button>
           </form>
 
-          <div className="auth-demo">
-            <span>Local Demo Access</span>
-            <p>
-              Use <strong>admin@plexusfitness.in</strong> with any 6+ character password to preview the portal locally until Supabase <code>super_admins</code> is connected.
-            </p>
-          </div>
+          {!configured ? (
+            <div className="auth-demo">
+              <span>Local Demo Access</span>
+              <p>
+                Use <strong>admin@plexusfitness.in</strong> with any 6+ character password to preview the portal locally until Supabase <code>super_admins</code> is connected.
+              </p>
+            </div>
+          ) : null}
         </div>
 
         <footer className="auth-footer">

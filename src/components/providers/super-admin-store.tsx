@@ -1,6 +1,8 @@
 "use client";
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { hasSupabasePublicConfig } from "@/lib/env";
+import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 import { initialSuperAdminData } from "@/lib/super-admin-demo";
 import type {
   AuditCategory,
@@ -47,7 +49,7 @@ type SuperAdminContextValue = {
   data: SuperAdminData;
   hydrated: boolean;
   authenticated: boolean;
-  login: (email: string, password: string) => { ok: true } | { ok: false; error: string };
+  login: (email: string, password: string) => Promise<{ ok: true } | { ok: false; error: string }>;
   logout: () => void;
   updateGymDetails: (gymId: string, patch: Partial<Pick<TenantGym, "name" | "ownerName" | "ownerEmail" | "ownerPhone" | "address">>) => void;
   suspendGym: (gymId: string, reason: string) => void;
@@ -96,12 +98,69 @@ export function SuperAdminProvider({ children }: { children: React.ReactNode }) 
     }
   }, [data, hydrated]);
 
-  const login = useCallback((email: string, password: string) => {
+  const login = useCallback(async (email: string, password: string) => {
     const normalized = email.trim().toLowerCase();
-    // In production Supabase Auth verifies super_admins table.
-    // For local credential-free demo preview, only the authorized platform admin account is accepted.
+
+    if (hasSupabasePublicConfig()) {
+      const client = getBrowserSupabaseClient();
+      if (!client) {
+        return { ok: false as const, error: "Supabase client is not configured." };
+      }
+      const { data: authData, error: authError } = await client.auth.signInWithPassword({
+        email: normalized,
+        password,
+      });
+      if (authError || !authData.user) {
+        return {
+          ok: false as const,
+          error: authError?.message || "Invalid Super Admin credentials.",
+        };
+      }
+
+      const { data: adminRow, error: adminError } = await client
+        .from("super_admins")
+        .select("id, email, display_name, active")
+        .eq("user_id", authData.user.id)
+        .eq("active", true)
+        .maybeSingle();
+
+      if (adminError || !adminRow) {
+        await client.auth.signOut();
+        return {
+          ok: false as const,
+          error: "This account is not authorized as an active Super Admin.",
+        };
+      }
+
+      try {
+        window.sessionStorage.setItem(SESSION_KEY, "active");
+      } catch {
+        // ignore
+      }
+      setAuthenticated(true);
+      setData((current) => ({
+        ...current,
+        admin: {
+          ...current.admin,
+          email: adminRow.email,
+          name: adminRow.display_name || current.admin.name,
+        },
+        auditLogs: addAudit(
+          current.auditLogs,
+          "ADMIN_LOGIN",
+          adminRow.email,
+          "Super Admin signed in via Supabase Auth.",
+        ),
+      }));
+      return { ok: true as const };
+    }
+
+    // Local credential-free demo preview fallback when Supabase is not configured.
     if (normalized !== "admin@plexusfitness.in" || password.length < 6) {
-      return { ok: false as const, error: "Invalid Super Admin credentials. Only authorized platform accounts may sign in." };
+      return {
+        ok: false as const,
+        error: "Invalid Super Admin credentials. Only authorized platform accounts may sign in.",
+      };
     }
     try {
       window.sessionStorage.setItem(SESSION_KEY, "active");
@@ -121,6 +180,10 @@ export function SuperAdminProvider({ children }: { children: React.ReactNode }) 
       window.sessionStorage.removeItem(SESSION_KEY);
     } catch {
       // ignore
+    }
+    const client = getBrowserSupabaseClient();
+    if (client) {
+      void client.auth.signOut();
     }
     setAuthenticated(false);
   }, []);
