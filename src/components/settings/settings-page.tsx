@@ -4,6 +4,8 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { Building2, Check, Copy, Download, ExternalLink, ImageUp, LockKeyhole, QrCode, Save, ShieldCheck, Upload, UserRound, WalletCards } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
+import { hasSupabasePublicConfig } from "@/lib/env";
+import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 import { Button, SectionHeading } from "@/components/ui";
 import { StyledSelect } from "@/components/ui/styled-select";
 
@@ -34,7 +36,10 @@ export function SettingsPage() {
           <p className="page-subtitle">Configure gym identity, uploaded UPI details, and the public member registration QR.</p>
         </div>
         <div className="page-actions">
-          <span className="demo-note"><LockKeyhole size={14} /> Saved locally in this browser</span>
+          <span className="demo-note">
+            <LockKeyhole size={14} />{" "}
+            {hasSupabasePublicConfig() ? "Connected to Supabase" : "Saved locally in this browser"}
+          </span>
         </div>
       </header>
 
@@ -129,13 +134,17 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
   const settings = data.paymentSettings;
   const [qrImage, setQrImage] = useState(settings.qrImage ?? "");
   const [qrFileName, setQrFileName] = useState(settings.qrFileName ?? "");
+  const [pendingFile, setPendingFile] = useState<File | null>(null);
+  const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const configured = hasSupabasePublicConfig();
 
   function choose(file?: File) {
     setError("");
     if (!file) return;
     if (!["image/png", "image/jpeg"].includes(file.type)) return setError("Choose a PNG, JPG, or JPEG QR image.");
-    if (file.size > 2 * 1024 * 1024) return setError("The QR image must be 2 MB or smaller in this local demo.");
+    if (file.size > 2 * 1024 * 1024) return setError("The QR image must be 2 MB or smaller.");
+    setPendingFile(file);
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === "string") {
@@ -147,24 +156,103 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
     reader.readAsDataURL(file);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
     const form = new FormData(event.currentTarget);
     const upiId = String(form.get("upiId")).trim();
     const accountHolder = String(form.get("accountHolder")).trim();
-    if (form.get("upiEnabled") === "on" && (!qrImage || !upiId)) {
+    const instructions = String(form.get("instructions")).trim();
+    const upiEnabled = form.get("upiEnabled") === "on";
+    const cashEnabled = form.get("cashEnabled") === "on";
+    if (upiEnabled && (!qrImage || !upiId)) {
       return setError("Add your UPI ID and upload your gym's UPI QR before enabling UPI.");
     }
     if (upiId && !/^[\w.-]{2,256}@[\w.-]{2,64}$/.test(upiId)) {
       return setError("Enter a valid UPI ID, such as name@bank.");
     }
+
+    if (configured) {
+      const client = getBrowserSupabaseClient();
+      if (client) {
+        setSaving(true);
+        try {
+          const { data: userData } = await client.auth.getUser();
+          const user = userData.user;
+          if (!user) {
+            setSaving(false);
+            return setError("Sign in as the gym owner to upload your QR to Supabase Storage.");
+          }
+
+          const { data: staffRow, error: staffError } = await client
+            .from("staff")
+            .select("gym_id")
+            .eq("user_id", user.id)
+            .eq("role", "owner")
+            .eq("active", true)
+            .limit(1)
+            .maybeSingle();
+
+          if (staffError || !staffRow?.gym_id) {
+            setSaving(false);
+            return setError(staffError?.message || "Owner gym record not found.");
+          }
+
+          const gymId = staffRow.gym_id as string;
+          let storagePath: string | null = null;
+
+          if (pendingFile) {
+            const ext = pendingFile.type === "image/png" ? "png" : "jpg";
+            storagePath = `${gymId}/upi-qr.${ext}`;
+            const { error: uploadError } = await client.storage
+              .from("gym-payment-qr")
+              .upload(storagePath, pendingFile, {
+                upsert: true,
+                contentType: pendingFile.type,
+              });
+            if (uploadError) {
+              setSaving(false);
+              return setError(`QR upload failed: ${uploadError.message}`);
+            }
+          }
+
+          const payload: Record<string, unknown> = {
+            gym_id: gymId,
+            upi_enabled: upiEnabled,
+            cash_enabled: cashEnabled,
+            upi_id: upiId || null,
+            account_holder_name: accountHolder || null,
+            instructions: instructions || null,
+          };
+          if (storagePath) {
+            payload.qr_storage_path = storagePath;
+            payload.qr_uploaded_at = new Date().toISOString();
+            payload.qr_uploaded_by = user.id;
+          }
+
+          const { error: dbError } = await client
+            .from("payment_settings")
+            .upsert(payload, { onConflict: "gym_id" });
+
+          if (dbError) {
+            setSaving(false);
+            return setError(`Could not save payment settings: ${dbError.message}`);
+          }
+          setPendingFile(null);
+        } catch (err) {
+          setSaving(false);
+          return setError(err instanceof Error ? err.message : "Failed to save payment settings.");
+        }
+        setSaving(false);
+      }
+    }
+
     updatePaymentSettings({
       upiId,
       accountHolder,
-      instructions: String(form.get("instructions")).trim(),
-      upiEnabled: form.get("upiEnabled") === "on",
-      cashEnabled: form.get("cashEnabled") === "on",
+      instructions,
+      upiEnabled,
+      cashEnabled,
       qrImage: qrImage || undefined,
       qrFileName: qrFileName || undefined,
     });
@@ -238,11 +326,14 @@ function PaymentSettings({ onSaved }: { onSaved: () => void }) {
           </div>
           {error ? <p className="notice notice-danger">{error}</p> : null}
         </div>
-        <div className="notice notice-amber" style={{ marginTop: 17 }}>
-          <LockKeyhole size={15} /> Uploads are stored in this browser for the local demo. Production stores the QR in a private Supabase Storage bucket.
+        <div className={configured ? "notice" : "notice notice-amber"} style={{ marginTop: 17 }}>
+          <LockKeyhole size={15} />{" "}
+          {configured
+            ? "Connected to private Supabase Storage bucket (gym-payment-qr) and payment_settings."
+            : "Uploads are stored in this browser for the local demo. Production stores the QR in a private Supabase Storage bucket."}
         </div>
         <div className="form-actions">
-          <Button type="submit"><Save size={15} /> Save payment settings</Button>
+          <Button type="submit" loading={saving}><Save size={15} /> Save payment settings</Button>
         </div>
       </form>
     </section>
