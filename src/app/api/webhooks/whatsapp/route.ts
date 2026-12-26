@@ -7,7 +7,34 @@ const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").r
 const VERIFY_TOKEN = process.env.META_VERIFY_TOKEN || process.env.WHATSAPP_VERIFY_TOKEN || "";
 const APP_SECRET = process.env.META_APP_SECRET || process.env.WHATSAPP_APP_SECRET || "";
 const META_TOKEN = process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN || "";
+const PHONE_NUMBER_ID =
+  process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || "";
 const GRAPH_VERSION = process.env.WHATSAPP_GRAPH_API_VERSION || "v22.0";
+
+async function sendMetaTextReply(to: string, text: string): Promise<{ ok: boolean; status: number }> {
+  if (process.env.WHATSAPP_SEND_LIVE !== "true" || !META_TOKEN || !PHONE_NUMBER_ID) {
+    return { ok: false, status: 0 };
+  }
+  try {
+    const res = await fetch(`https://graph.facebook.com/${GRAPH_VERSION}/${PHONE_NUMBER_ID}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${META_TOKEN}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to,
+        type: "text",
+        text: { body: text.slice(0, 4096) },
+      }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return { ok: res.ok, status: res.status };
+  } catch {
+    return { ok: false, status: 503 };
+  }
+}
 
 const ALLOWED_MIME = new Set(["image/jpeg", "image/png", "image/webp"]);
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -120,6 +147,33 @@ export async function POST(request: Request) {
     const utr = extractUtr(rawText);
     const media = isImage && msg.image?.id ? await fetchMetaMediaInfo(msg.image.id) : {};
     const idempotencyKey = await sha256Hex(`wa:${msg.id}`);
+
+    // Handle plain text messages with the Plexus WhatsApp Bot auto-reply.
+    if (!isImage && msg.type === "text" && rawText.trim() && !utr) {
+      try {
+        const botRes = await fetch(`${N8N_BASE}/webhook/plexus-bot-api`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: rawText.trim(), phone: msg.from }),
+          signal: AbortSignal.timeout(8000),
+        });
+        const botData = botRes.ok ? ((await botRes.json()) as { reply?: string }) : {};
+        const replyText =
+          botData.reply ||
+          "Hey! Welcome to Plexus Fitness Studio. Send 'plans', 'timings', 'trial', 'upi', or 'bmi 70 175'.";
+        const sent = await sendMetaTextReply(msg.from, replyText);
+        forwarded.push({
+          messageId: msg.id,
+          type: "text",
+          botOk: botRes.ok,
+          replySent: sent.ok,
+          replyStatus: sent.status,
+        });
+      } catch {
+        forwarded.push({ messageId: msg.id, type: "text", botOk: false, replySent: false });
+      }
+      continue;
+    }
 
     const eventBody = {
       whatsappMessageId: msg.id,
