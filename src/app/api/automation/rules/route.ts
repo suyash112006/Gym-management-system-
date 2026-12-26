@@ -25,6 +25,7 @@ const testSchema = z.object({
   gymName: z.string().min(1).max(120).optional(),
   sampleName: z.string().max(80).optional(),
   sampleAmount: z.string().max(40).optional(),
+  recipientPhone: z.string().max(24).optional(),
 });
 
 const bodySchema = z.discriminatedUnion("mode", [toggleSchema, testSchema]);
@@ -36,7 +37,10 @@ type RuleLog = {
   template: string;
   idempotencyKey: string;
   message: string;
-  status: "DISPATCHED_N8N" | "PAUSED";
+  status: "DISPATCHED_N8N" | "SENT_WHATSAPP" | "PAUSED";
+  whatsappSent?: boolean;
+  whatsappStatus?: number;
+  whatsappMessageId?: string;
   at: string;
 };
 
@@ -59,6 +63,54 @@ const STORE_DIR = process.env.VERCEL
   ? path.join(os.tmpdir(), "plexus-local-db")
   : path.join(process.cwd(), ".local-db");
 const STORE_PATH = path.join(STORE_DIR, "automation-rules.json");
+
+async function sendDirectWhatsApp(to: string, bodyText: string): Promise<{
+  sent: boolean;
+  status: number;
+  messageId?: string;
+  error?: string;
+}> {
+  const token = process.env.META_ACCESS_TOKEN || process.env.WHATSAPP_ACCESS_TOKEN || "";
+  const phoneId = process.env.META_PHONE_NUMBER_ID || process.env.WHATSAPP_PHONE_NUMBER_ID || "";
+  const version = process.env.WHATSAPP_GRAPH_API_VERSION || "v22.0";
+  const digits = to.replace(/\D/g, "");
+  const recipient = digits.length === 10 ? `91${digits}` : digits;
+
+  if (process.env.WHATSAPP_SEND_LIVE !== "true" || !token || !phoneId || recipient.length < 10) {
+    return { sent: false, status: 0 };
+  }
+
+  try {
+    const res = await fetch(`https://graph.facebook.com/${version}/${phoneId}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        to: recipient,
+        type: "text",
+        text: { body: bodyText.slice(0, 4096) },
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    const json = (await res.json().catch(() => ({}))) as {
+      messages?: Array<{ id?: string }>;
+      error?: { message?: string };
+    };
+    if (!res.ok) {
+      return { sent: false, status: res.status, error: json.error?.message };
+    }
+    return {
+      sent: true,
+      status: res.status,
+      messageId: json.messages?.[0]?.id,
+    };
+  } catch {
+    return { sent: false, status: 503, error: "Could not reach Meta Graph API." };
+  }
+}
 const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
 const N8N_RULE_WEBHOOK =
   process.env.N8N_RULE_DISPATCH_WEBHOOK_URL ||
@@ -127,7 +179,7 @@ export async function POST(request: Request) {
   }
 
   // Test / dispatch mode — enforce toggle state on the server.
-  const { key, gymName, sampleName, sampleAmount } = parsed.data;
+  const { key, gymName, sampleName, sampleAmount, recipientPhone } = parsed.data;
   if (!state.rules[key]) {
     return Response.json(
       {
@@ -166,13 +218,29 @@ export async function POST(request: Request) {
       executedAt?: string;
     };
 
+    const appBase = (
+      process.env.NEXT_PUBLIC_APP_URL || "https://gym-management-system-plum-mu.vercel.app"
+    ).replace(/\/$/, "");
+    const rawMessage = (result.message ?? "Rule executed in n8n.").replaceAll(
+      "http://localhost:3000",
+      appBase,
+    );
+
+    const targetPhone = recipientPhone?.trim() || process.env.WHATSAPP_TEST_RECIPIENT || "";
+    const waResult = targetPhone
+      ? await sendDirectWhatsApp(targetPhone, rawMessage)
+      : { sent: false, status: 0 };
+
     const logEntry: RuleLog = {
       id: `run_${Date.now()}`,
       key,
       template: result.template ?? key,
       idempotencyKey: result.idempotencyKey ?? `${key}:${Date.now()}`,
-      message: result.message ?? "Rule executed in n8n.",
-      status: "DISPATCHED_N8N",
+      message: rawMessage,
+      status: waResult.sent ? "SENT_WHATSAPP" : "DISPATCHED_N8N",
+      whatsappSent: waResult.sent,
+      whatsappStatus: waResult.status || undefined,
+      whatsappMessageId: waResult.messageId,
       at: result.executedAt ?? new Date().toISOString(),
     };
 
@@ -184,7 +252,12 @@ export async function POST(request: Request) {
       // Non-fatal on ephemeral/read-only serverless filesystems.
     }
 
-    return Response.json({ ok: true, log: logEntry, logs: state.logs });
+    return Response.json({
+      ok: true,
+      log: logEntry,
+      logs: state.logs,
+      whatsapp: waResult,
+    });
   } catch {
     return Response.json(
       { ok: false, error: `Could not reach n8n at ${N8N_BASE}. Ensure workflow "gym" is active.` },

@@ -56,6 +56,7 @@ export function AutomationPage() {
   const [sending, setSending] = useState(false);
   const [botError, setBotError] = useState("");
   const [testingRule, setTestingRule] = useState<string | null>(null);
+  const [testPhone, setTestPhone] = useState("919834013829");
   const [ruleFeedback, setRuleFeedback] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const [ruleLogs, setRuleLogs] = useState<Array<{
     id: string;
@@ -63,6 +64,10 @@ export function AutomationPage() {
     template: string;
     idempotencyKey: string;
     message: string;
+    status?: string;
+    whatsappSent?: boolean;
+    whatsappStatus?: number;
+    whatsappMessageId?: string;
     at: string;
   }>>([]);
 
@@ -111,6 +116,7 @@ export function AutomationPage() {
           gymName: data.gym.name,
           sampleName: data.members[0]?.fullName ?? "Aarav Mehta",
           sampleAmount: "₹1,500",
+          recipientPhone: testPhone.trim() || undefined,
         }),
       });
       const json = (await res.json()) as {
@@ -118,15 +124,21 @@ export function AutomationPage() {
         error?: string;
         log?: (typeof ruleLogs)[number];
         logs?: typeof ruleLogs;
+        whatsapp?: { sent?: boolean; status?: number; messageId?: string; error?: string };
       };
       if (!res.ok || !json.ok) {
         setRuleFeedback({ tone: "danger", text: json.error ?? `Failed to trigger "${title}".` });
         return;
       }
       if (json.logs) setRuleLogs(json.logs);
+      const waSuffix = json.whatsapp?.sent
+        ? ` · Sent directly to WhatsApp (${testPhone.trim()}) [HTTP ${json.whatsapp.status}]`
+        : json.whatsapp?.error
+          ? ` · WhatsApp send failed: ${json.whatsapp.error}`
+          : " · Queued in n8n";
       setRuleFeedback({
-        tone: "success",
-        text: `n8n executed "${title}" (${json.log?.template}): ${json.log?.message}`,
+        tone: json.whatsapp?.error ? "danger" : "success",
+        text: `n8n executed "${title}" (${json.log?.template})${waSuffix}: ${json.log?.message}`,
       });
     } catch {
       setRuleFeedback({ tone: "danger", text: "Could not reach backend automation API." });
@@ -459,6 +471,24 @@ export function AutomationPage() {
         </span>
       </section>
 
+      <section className="card card-pad" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+        <div>
+          <strong style={{ fontSize: 13, color: "var(--ink)", display: "block" }}>Direct WhatsApp Test Recipient</strong>
+          <small style={{ color: "var(--ink-faint)", fontSize: 11.5 }}>
+            Clicking <strong>Test n8n</strong> on any card below executes n8n and sends the message directly to this WhatsApp number.
+          </small>
+        </div>
+        <input
+          className="input"
+          type="tel"
+          value={testPhone}
+          onChange={(event) => setTestPhone(event.target.value)}
+          placeholder="e.g. 919834013829"
+          style={{ maxWidth: 220 }}
+          aria-label="WhatsApp test recipient number"
+        />
+      </section>
+
       {ruleFeedback ? (
         <div className={ruleFeedback.tone === "danger" ? "notice notice-danger" : "notice"}>
           {ruleFeedback.text}
@@ -511,10 +541,16 @@ export function AutomationPage() {
               >
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
                   <strong style={{ fontSize: 12, color: "var(--ink)" }}>{log.template}</strong>
-                  <StatusBadge status="DISPATCHED_N8N" tone="success" />
+                  <StatusBadge
+                    status={log.whatsappSent ? "SENT_WHATSAPP" : "DISPATCHED_N8N"}
+                    tone="success"
+                  />
                 </div>
                 <p style={{ margin: 0, fontSize: 11.5, color: "var(--ink-soft)" }}>{log.message}</p>
-                <small style={{ fontFamily: "ui-monospace, monospace", fontSize: 10, color: "var(--ink-faint)" }}>{log.idempotencyKey}</small>
+                <small style={{ fontFamily: "ui-monospace, monospace", fontSize: 10, color: "var(--ink-faint)" }}>
+                  {log.idempotencyKey}
+                  {log.whatsappMessageId ? ` · WA: ${log.whatsappMessageId}` : ""}
+                </small>
               </div>
             ))}
           </div>
