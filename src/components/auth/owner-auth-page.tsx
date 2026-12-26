@@ -3,7 +3,7 @@
 import { type FormEvent, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, CheckCircle2, Dumbbell, Eye, EyeOff, LoaderCircle, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Dumbbell, Eye, EyeOff, LockKeyhole, Mail, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui";
 import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 import { hasSupabasePublicConfig } from "@/lib/env";
@@ -50,9 +50,27 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
     const client = getBrowserSupabaseClient();
     if (!client) return setError("Supabase is not configured.");
     setBusy(true);
-    const { error: authError } = await client.auth.signUp({ email: email.trim(), password, options: { data: { full_name: ownerName.trim() } } });
+    const { data, error: authError } = await client.auth.signUp({ email: email.trim(), password, options: { data: { full_name: ownerName.trim() } } });
+    if (authError) { setBusy(false); return setError(authError.message); }
+    // Supabase returns an obfuscated user with empty identities when the email already exists.
+    if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+      setBusy(false);
+      return setError("An account with this email already exists. Please sign in instead.");
+    }
+    // If email confirmation is disabled and a session is returned immediately, bootstrap the gym now.
+    if (data.session) {
+      const { error: bootstrapError } = await client.rpc("bootstrap_owner_gym", {
+        p_slug: slug.trim().toLowerCase(),
+        p_name: gymName.trim(),
+        p_owner_name: ownerName.trim(),
+        p_address: address.trim() || null,
+      });
+      setBusy(false);
+      if (bootstrapError) return setError(bootstrapError.message);
+      router.replace("/dashboard");
+      return;
+    }
     setBusy(false);
-    if (authError) return setError(authError.message);
     setStep("verify");
     setMessage("We sent a one-time verification code to your email. Enter it below to finish creating your owner account.");
   }
