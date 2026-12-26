@@ -22,11 +22,37 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
   const [code, setCode] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [resending, setResending] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const configured = hasSupabasePublicConfig();
 
   function clearNotices() { setMessage(""); setError(""); }
+
+  async function tryBootstrapPendingGym(client: NonNullable<ReturnType<typeof getBrowserSupabaseClient>>) {
+    const { data: { user } } = await client.auth.getUser();
+    if (!user) return;
+    const meta = (user.user_metadata ?? {}) as Record<string, unknown>;
+    const pendingGymName = typeof meta.gym_name === "string" ? meta.gym_name.trim() : "";
+    const pendingSlug = typeof meta.gym_slug === "string" ? meta.gym_slug.trim().toLowerCase() : "";
+    const pendingOwnerName =
+      typeof meta.full_name === "string" && meta.full_name.trim()
+        ? meta.full_name.trim()
+        : user.email?.split("@")[0] ?? "Gym Owner";
+    const pendingAddress =
+      typeof meta.gym_address === "string" && meta.gym_address.trim()
+        ? meta.gym_address.trim()
+        : null;
+
+    if (pendingGymName.length >= 2 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(pendingSlug)) {
+      await client.rpc("bootstrap_owner_gym", {
+        p_slug: pendingSlug,
+        p_name: pendingGymName,
+        p_owner_name: pendingOwnerName,
+        p_address: pendingAddress,
+      });
+    }
+  }
 
   async function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); clearNotices();
@@ -35,8 +61,9 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
     if (!client) return setError("Supabase is not configured.");
     setBusy(true);
     const { error: authError } = await client.auth.signInWithPassword({ email: email.trim(), password });
+    if (authError) { setBusy(false); return setError(authError.message); }
+    await tryBootstrapPendingGym(client);
     setBusy(false);
-    if (authError) return setError(authError.message);
     router.replace("/dashboard");
   }
 
@@ -50,7 +77,20 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
     const client = getBrowserSupabaseClient();
     if (!client) return setError("Supabase is not configured.");
     setBusy(true);
-    const { data, error: authError } = await client.auth.signUp({ email: email.trim(), password, options: { data: { full_name: ownerName.trim() } } });
+    const emailRedirectTo = `${window.location.origin}/auth/callback?next=/dashboard`;
+    const { data, error: authError } = await client.auth.signUp({
+      email: email.trim(),
+      password,
+      options: {
+        emailRedirectTo,
+        data: {
+          full_name: ownerName.trim(),
+          gym_name: gymName.trim(),
+          gym_slug: slug.trim().toLowerCase(),
+          gym_address: address.trim() || null,
+        },
+      },
+    });
     if (authError) { setBusy(false); return setError(authError.message); }
     // Supabase returns an obfuscated user with empty identities when the email already exists.
     if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) {
@@ -72,7 +112,23 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
     }
     setBusy(false);
     setStep("verify");
-    setMessage("We sent a one-time verification code to your email. Enter it below to finish creating your owner account.");
+    setMessage("We sent a confirmation link to your email. Click the link in your inbox to verify your account and finish creating your gym.");
+  }
+
+  async function resendConfirmation() {
+    clearNotices();
+    const client = getBrowserSupabaseClient();
+    if (!client) return setError("Supabase is not configured.");
+    setResending(true);
+    const emailRedirectTo = `${window.location.origin}/auth/callback?next=/dashboard`;
+    const { error: resendError } = await client.auth.resend({
+      type: "signup",
+      email: email.trim(),
+      options: { emailRedirectTo },
+    });
+    setResending(false);
+    if (resendError) return setError(resendError.message);
+    setMessage("A fresh confirmation link has been sent. Please check your inbox and spam folder.");
   }
 
   async function verifyOwner(event: FormEvent<HTMLFormElement>) {
@@ -107,7 +163,7 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
 
       {step === "register" ? <><div className="auth-intro"><span className="auth-overline"><ShieldCheck size={14} /> Owner registration</span><h1>Set up your gym.</h1><p>Verify your email to create the owner account and gym workspace.</p></div><form className="auth-form" onSubmit={register}><div className="form-grid"><div className="field form-span-2"><label htmlFor="owner-name">Owner full name</label><input id="owner-name" className="input" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} autoComplete="name" required /></div><div className="field form-span-2"><label htmlFor="gym-name">Gym name</label><input id="gym-name" className="input" value={gymName} onChange={(event) => { const value = event.target.value; setGymName(value); if (!slug) setSlug(value.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")); }} required /></div><div className="field form-span-2"><label htmlFor="gym-slug">Public registration URL</label><div className="slug-field"><span>/join/</span><input id="gym-slug" className="input" value={slug} onChange={(event) => setSlug(event.target.value)} required /></div></div><div className="field form-span-2"><label htmlFor="gym-address">Gym address <span style={{ fontWeight: 400 }}>(optional)</span></label><input id="gym-address" className="input" value={address} onChange={(event) => setAddress(event.target.value)} /></div><div className="field form-span-2"><label htmlFor="register-email">Owner email</label><input id="register-email" className="input" type="email" value={email} onChange={(event) => setEmail(event.target.value)} autoComplete="email" required /></div><div className="field form-span-2"><label htmlFor="register-password">Password</label><input id="register-password" className="input" type="password" value={password} onChange={(event) => setPassword(event.target.value)} autoComplete="new-password" minLength={10} required /></div></div>{error ? <div className="notice notice-danger">{error}</div> : null}<Button type="submit" size="lg" loading={busy} className="auth-submit">Create owner account</Button></form><div className="auth-switch">Already registered? <button type="button" onClick={() => { clearNotices(); setStep("login"); }}>Sign in</button></div></> : null}
 
-      {step === "verify" ? <><div className="auth-intro"><span className="auth-overline"><Mail size={14} /> Email verification</span><h1>Check your inbox.</h1><p>Enter the six-digit code sent to <strong>{email}</strong>.</p></div><form className="auth-form" onSubmit={verifyOwner}><div className="field"><label htmlFor="verification-code">Verification code</label><input id="verification-code" className="input otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} required /></div>{error ? <div className="notice notice-danger">{error}</div> : null}{message ? <div className="notice">{message}</div> : null}<Button type="submit" size="lg" loading={busy} className="auth-submit">Verify email and create gym</Button></form><div className="auth-switch"><button type="button" onClick={() => { clearNotices(); setStep("register"); }}><ArrowLeft size={13} /> Back to registration</button></div></> : null}
+      {step === "verify" ? <><div className="auth-intro"><span className="auth-overline"><Mail size={14} /> Email confirmation</span><h1>Check your inbox.</h1><p>Click the confirmation link sent to <strong>{email}</strong> to activate your owner account and create your gym.</p></div><div className="auth-form">{error ? <div className="notice notice-danger">{error}</div> : null}{message ? <div className="notice"><CheckCircle2 size={15} /> {message}</div> : null}<Button type="button" size="lg" loading={resending} onClick={resendConfirmation} className="auth-submit">Resend confirmation email</Button><Button type="button" size="lg" variant="outline" onClick={() => { clearNotices(); setStep("login"); }} className="auth-submit">Go to sign in</Button><details style={{ marginTop: 6 }}><summary style={{ cursor: "pointer", fontSize: 13, color: "var(--muted)" }}>Have a 6-digit code instead?</summary><form onSubmit={verifyOwner} style={{ display: "grid", gap: 12, marginTop: 12 }}><div className="field"><label htmlFor="verification-code">Verification code</label><input id="verification-code" className="input otp-input" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ""))} required /></div><Button type="submit" size="md" loading={busy}>Verify code and create gym</Button></form></details></div><div className="auth-switch"><button type="button" onClick={() => { clearNotices(); setStep("register"); }}><ArrowLeft size={13} /> Back to registration</button></div></> : null}
 
       {step === "forgot" ? <><div className="auth-intro"><span className="auth-overline"><LockKeyhole size={14} /> Password recovery</span><h1>Reset your password.</h1><p>We&apos;ll send a secure recovery link to your owner email.</p></div><form className="auth-form" onSubmit={forgot}><AuthEmail email={email} setEmail={setEmail} />{error ? <div className="notice notice-danger">{error}</div> : null}{message ? <div className="notice">{message}</div> : null}<Button type="submit" size="lg" loading={busy} className="auth-submit">Send reset link</Button></form><div className="auth-switch"><button type="button" onClick={() => { clearNotices(); setStep("login"); }}><ArrowLeft size={13} /> Back to sign in</button></div></> : null}</div><footer className="auth-footer">Owner access only · Members register without creating an account</footer></section></main>;
 }
