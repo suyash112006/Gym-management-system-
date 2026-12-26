@@ -62,9 +62,14 @@ export function OwnerAuthPage({ initialStep = "login" }: { initialStep?: "login"
     setBusy(true);
     const { error: authError } = await client.auth.signInWithPassword({ email: email.trim(), password });
     if (authError) { setBusy(false); return setError(authError.message); }
-    await tryBootstrapPendingGym(client);
+    try {
+      await tryBootstrapPendingGym(client);
+    } catch {
+      // Non-fatal: continue into the dashboard even if gym bootstrap is already complete.
+    }
     setBusy(false);
-    router.replace("/dashboard");
+    // Full navigation ensures the freshly written Supabase SSR cookie is sent to src/proxy.ts.
+    window.location.assign("/dashboard");
   }
 
   async function register(event: FormEvent<HTMLFormElement>) {

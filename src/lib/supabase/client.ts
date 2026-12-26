@@ -1,6 +1,7 @@
 "use client";
 
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
+import { createBrowserClient } from "@supabase/ssr";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { getPublicSupabaseKey, hasSupabasePublicConfig, publicEnv } from "@/lib/env";
 
@@ -21,16 +22,9 @@ export function getBrowserSupabaseClient(): SupabaseClient | null {
     return browserClient;
   }
 
-  browserClient = createClient(
+  browserClient = createBrowserClient(
     publicEnv.NEXT_PUBLIC_SUPABASE_URL!,
     getPublicSupabaseKey()!,
-    {
-      auth: {
-        persistSession: true,
-        autoRefreshToken: true,
-        detectSessionInUrl: true,
-      },
-    },
   );
 
   return browserClient;
