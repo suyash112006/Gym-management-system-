@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@/lib/security";
@@ -54,7 +55,9 @@ const DEFAULT_RULES: RuleMap = {
   dailyRevenueSummary: true,
 };
 
-const STORE_DIR = path.join(process.cwd(), ".local-db");
+const STORE_DIR = process.env.VERCEL
+  ? path.join(os.tmpdir(), "plexus-local-db")
+  : path.join(process.cwd(), ".local-db");
 const STORE_PATH = path.join(STORE_DIR, "automation-rules.json");
 const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
 const N8N_RULE_WEBHOOK =
@@ -175,7 +178,11 @@ export async function POST(request: Request) {
 
     state.logs = [logEntry, ...state.logs].slice(0, 30);
     state.updatedAt = new Date().toISOString();
-    await saveState(state);
+    try {
+      await saveState(state);
+    } catch {
+      // Non-fatal on ephemeral/read-only serverless filesystems.
+    }
 
     return Response.json({ ok: true, log: logEntry, logs: state.logs });
   } catch {
