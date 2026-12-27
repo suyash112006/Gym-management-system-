@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   CalendarClock,
@@ -8,6 +9,7 @@ import {
   CheckCircle2,
   CircleAlert,
   CirclePlus,
+  ClipboardCheck,
   CreditCard,
   Phone,
   Search,
@@ -86,6 +88,8 @@ export function MembersPage() {
     router.push(`/join/${data.gym.slug}/pay/${result.invoiceId}`);
   }
 
+  const activePlansCount = useMemo(() => data.plans.filter((p) => p.active).length, [data.plans]);
+
   return (
     <div style={{ display: "grid", gap: 18 }}>
       <header className="page-header" style={{ marginBottom: 0 }}>
@@ -98,6 +102,11 @@ export function MembersPage() {
           <p className="page-subtitle">Manage registrations, active memberships, and member history from one place.</p>
         </div>
         <div className="page-actions">
+          <Link href="/plans">
+            <Button variant="outline">
+              <ClipboardCheck size={15} /> Plans{activePlansCount > 0 ? ` (${activePlansCount})` : ""}
+            </Button>
+          </Link>
           <Button onClick={() => setAddOpen(true)}>
             <UserRoundPlus size={15} /> Add member
           </Button>

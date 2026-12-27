@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { Banknote, CheckCircle2, Clock, Download, FileText, Search, ShieldCheck, WalletCards } from "lucide-react";
+import { ArrowRight, Banknote, CheckCircle2, Clock, Download, FileText, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -37,6 +37,8 @@ export function PaymentsPage() {
   const upiTotal = paid.filter((payment) => payment.method === "UPI_QR").reduce((sum, payment) => sum + payment.amountPaise, 0);
   const outstandingCount = data.invoices.filter((i) => i.status === "PENDING" || i.status === "OVERDUE" || i.status === "PENDING_VERIFICATION").length;
   const pendingCount = data.paymentSubmissions.filter((item) => item.status === "PENDING_VERIFICATION").length;
+  const newPendingMembers = data.members.filter((item) => item.status === "PENDING_PAYMENT").length;
+  const actionCount = pendingCount + newPendingMembers;
 
   const paymentRows = useMemo(
     () =>
@@ -75,17 +77,100 @@ export function PaymentsPage() {
           <h1 className="page-title" style={{ marginTop: 10 }}>Payments</h1>
           <p className="page-subtitle">Confirmed collections, generated invoices, PDF receipts, and cash recording in one place.</p>
         </div>
-        <div className="page-actions">
-          <Link href="/payments/verification">
-            <Button variant="outline">
-              <ShieldCheck size={15} /> Verification{pendingCount > 0 ? ` (${pendingCount})` : ""}
-            </Button>
-          </Link>
-          <Button onClick={() => setCashOpen(true)}>
-            <Banknote size={15} /> Record cash
-          </Button>
-        </div>
       </header>
+
+      {/* High-visibility dual action strip (replaces hidden sidebar Verification link) */}
+      <section
+        className="grid grid-cols-1 gap-3.5 md:grid-cols-2 bento-enter bento-delay-1"
+        aria-label="Primary payment actions"
+      >
+        <Link
+          href="/payments/verification"
+          className={cn(
+            "group relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl border p-4 sm:p-5 transition-all duration-200 hover:-translate-y-0.5 focus:outline-none focus-visible:ring-2",
+            actionCount > 0
+              ? "border-[#F59E0B]/50 bg-gradient-to-br from-[#F59E0B]/14 via-[#181B1E] to-[#14181C] shadow-[0_12px_32px_-12px_rgba(245,158,11,0.28)] hover:border-[#F59E0B] focus-visible:ring-[#F59E0B]"
+              : "border-[#2A3036] bg-[#14181C] hover:border-[#3A434D] hover:bg-[#181D22] focus-visible:ring-[#C6F135]",
+          )}
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div
+              className={cn(
+                "relative grid size-12 shrink-0 place-items-center rounded-xl border",
+                actionCount > 0
+                  ? "border-[#F59E0B]/40 bg-[#F59E0B]/15 text-[#F59E0B]"
+                  : "border-[#22C55E]/30 bg-[#22C55E]/12 text-[#22C55E]",
+              )}
+            >
+              <ShieldCheck size={22} />
+              {actionCount > 0 ? (
+                <span className="absolute -top-1 -right-1 flex size-3">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-[#F59E0B] opacity-75" />
+                  <span className="relative inline-flex size-3 rounded-full bg-[#F59E0B]" />
+                </span>
+              ) : null}
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-[15px] font-extrabold tracking-[-0.015em] text-[#F5F7F2]">
+                  Verification Center
+                </strong>
+                {actionCount > 0 ? (
+                  <span className="inline-flex items-center rounded-full border border-[#F59E0B]/45 bg-[#F59E0B]/15 px-2.5 py-0.5 text-[11px] font-bold text-[#F59E0B] tabular-nums">
+                    {actionCount} pending
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center rounded-full border border-[#22C55E]/30 bg-[#22C55E]/10 px-2.5 py-0.5 text-[10.5px] font-bold text-[#22C55E]">
+                    All clear
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[12.5px] leading-snug text-[#A1A8AE]">
+                {actionCount > 0
+                  ? `${pendingCount > 0 ? `${pendingCount} payment${pendingCount === 1 ? "" : "s"}` : ""}${pendingCount > 0 && newPendingMembers > 0 ? " · " : ""}${newPendingMembers > 0 ? `${newPendingMembers} new signup${newPendingMembers === 1 ? "" : "s"}` : ""} awaiting review`
+                  : "Review new member signups, UPI QR links & screenshots"}
+              </p>
+            </div>
+          </div>
+          <span
+            className={cn(
+              "inline-flex shrink-0 items-center gap-1 rounded-xl px-3 py-2 text-[12px] font-bold transition-transform duration-200 group-hover:translate-x-0.5",
+              actionCount > 0
+                ? "bg-[#F59E0B] text-[#0B0D0F]"
+                : "border border-[#2A3036] bg-[#1C2228] text-[#F5F7F2]",
+            )}
+          >
+            <span className="hidden sm:inline">{actionCount > 0 ? "Review" : "Open"}</span>
+            <ArrowRight size={15} />
+          </span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => setCashOpen(true)}
+          className="group flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-[#C6F135] bg-[#C6F135] p-4 text-left text-[#0B0D0F] shadow-[0_14px_34px_-12px_rgba(198,241,53,0.38)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F7F2] sm:p-5"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#0B0D0F]/12 text-[#0B0D0F]">
+              <Banknote size={22} />
+            </div>
+            <div className="min-w-0">
+              <strong className="block text-[15px] font-extrabold tracking-[-0.015em] text-[#0B0D0F]">
+                Record Cash Payment
+              </strong>
+              <p className="mt-0.5 text-[12.5px] font-medium leading-snug text-[#0B0D0F]/75">
+                {outstandingCount > 0
+                  ? `${outstandingCount} open invoice${outstandingCount === 1 ? "" : "s"} ready to collect & activate`
+                  : "Mark an invoice paid & activate member instantly"}
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#0B0D0F] px-3 py-2 text-[12px] font-bold text-[#C6F135] transition-transform duration-200 group-hover:translate-x-0.5">
+            <span className="hidden sm:inline">Record</span>
+            <ArrowRight size={15} />
+          </span>
+        </button>
+      </section>
 
       <section className="metrics-grid bento-enter bento-delay-1">
         <MetricCard

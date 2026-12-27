@@ -270,7 +270,7 @@ export async function PUT(request: Request) {
       notifications.push({
         title: "Member Checked In",
         body: `${member?.fullName ?? "Member"} checked in at the front desk.`,
-        url: "/attendance",
+        url: "/dashboard",
         tag: `checkin-${record.id}`,
       });
     }

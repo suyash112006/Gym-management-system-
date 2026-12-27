@@ -1,7 +1,8 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { Check, CirclePlus, ClipboardCheck, Clock3, Pencil, Power, ReceiptIndianRupee, Sparkles, Users } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, Check, CirclePlus, ClipboardCheck, Clock3, Pencil, Power, ReceiptIndianRupee, Sparkles, Users } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -33,6 +34,11 @@ export function PlansPage() {
           <p className="page-subtitle">Configure tiers offered during public registration. Prices are stored safely as integer paise.</p>
         </div>
         <div className="page-actions">
+          <Link href="/members">
+            <Button variant="outline">
+              <ArrowLeft size={15} /> Back to Members
+            </Button>
+          </Link>
           <Button onClick={() => setEditing("new")}>
             <CirclePlus size={15} /> Create plan
           </Button>

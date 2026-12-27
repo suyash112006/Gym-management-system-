@@ -4,51 +4,62 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import {
-  Activity,
   BarChart3,
   Bell,
   CalendarClock,
   ChevronLeft,
   ChevronRight,
   CircleDollarSign,
-  ClipboardCheck,
   Dumbbell,
   LayoutDashboard,
   LogOut,
-  Menu,
   QrCode,
   Search,
   Settings,
-  ShieldCheck,
   Users,
   WalletCards,
-  X,
 } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar } from "@/components/ui";
 import { cn } from "@/lib/utils";
 import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 
-const primaryNav = [
-  { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
-  { href: "/members", label: "Members", icon: Users },
-  { href: "/plans", label: "Membership Plans", icon: ClipboardCheck },
-  { href: "/payments", label: "Payments", icon: WalletCards },
-  { href: "/payments/verification", label: "Verification Center", icon: ShieldCheck, showPending: true },
-  { href: "/renewals", label: "Renewals", icon: CalendarClock },
-  { href: "/attendance", label: "Attendance", icon: Activity },
+type NavConfigItem = {
+  href: string;
+  label: string;
+  shortLabel: string;
+  icon: typeof LayoutDashboard;
+  showPending?: boolean;
+  matchPrefixes?: string[];
+};
+
+const primaryNav: NavConfigItem[] = [
+  { href: "/dashboard", label: "Overview", shortLabel: "Home", icon: LayoutDashboard },
+  { href: "/members", label: "Members", shortLabel: "Members", icon: Users, matchPrefixes: ["/plans"] },
+  { href: "/payments", label: "Payments", shortLabel: "Payments", icon: WalletCards, showPending: true, matchPrefixes: ["/payments/verification"] },
+  { href: "/renewals", label: "Renewals", shortLabel: "Renew", icon: CalendarClock },
 ];
 
-const secondaryNav = [
-  { href: "/reports", label: "Reports & Analytics", icon: BarChart3 },
-  { href: "/settings", label: "Settings", icon: Settings },
+const secondaryNav: NavConfigItem[] = [
+  { href: "/reports", label: "Reports & Analytics", shortLabel: "Reports", icon: BarChart3 },
+  { href: "/settings", label: "Settings", shortLabel: "Settings", icon: Settings },
 ];
+
+const mobileDockNav: NavConfigItem[] = [...primaryNav, ...secondaryNav];
+
+function isNavActive(pathname: string, href: string, matchPrefixes?: string[]) {
+  if (pathname === href) return true;
+  if (href !== "/dashboard" && pathname.startsWith(`${href}/`)) return true;
+  if (matchPrefixes?.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`))) return true;
+  return false;
+}
 
 function NavItem({
   href,
   label,
   icon: Icon,
   badge,
+  matchPrefixes,
   collapsed,
   onNavigate,
 }: {
@@ -56,15 +67,12 @@ function NavItem({
   label: string;
   icon: typeof LayoutDashboard;
   badge?: number;
+  matchPrefixes?: string[];
   collapsed: boolean;
   onNavigate: () => void;
 }) {
   const pathname = usePathname();
-  const active =
-    pathname === href ||
-    (href !== "/dashboard" &&
-      href !== "/payments" &&
-      pathname.startsWith(`${href}/`));
+  const active = isNavActive(pathname, href, matchPrefixes);
   return (
     <Link
       href={href}
@@ -82,12 +90,15 @@ function NavItem({
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const [menuOpen, setMenuOpen] = useState(false);
+  const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
+  const [rippleKey, setRippleKey] = useState<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { data } = useGymStore();
   const pending = data.paymentSubmissions.filter((submission) => submission.status === "PENDING_VERIFICATION").length;
+  const newSignups = data.members.filter((member) => member.status === "PENDING_PAYMENT").length;
+  const totalAlerts = pending + newSignups;
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -117,7 +128,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <div className="app-shell">
-      <aside className={cn("sidebar", menuOpen && "sidebar-open", collapsed && "sidebar-collapsed")}>
+      <aside className={cn("sidebar", collapsed && "sidebar-collapsed")}>
         <button
           type="button"
           className="sidebar-collapse-btn"
@@ -134,14 +145,6 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <strong>Plexus</strong>
             <span>FITNESS OS</span>
           </div>
-          <button
-            className="sidebar-close icon-button"
-            type="button"
-            onClick={() => setMenuOpen(false)}
-            aria-label="Close navigation"
-          >
-            <X size={20} />
-          </button>
         </div>
 
         <nav className="sidebar-nav" aria-label="Main navigation">
@@ -152,9 +155,10 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               href={item.href}
               label={item.label}
               icon={item.icon}
-              badge={item.showPending ? pending : undefined}
+              badge={item.showPending ? totalAlerts : undefined}
+              matchPrefixes={item.matchPrefixes}
               collapsed={collapsed}
-              onNavigate={() => setMenuOpen(false)}
+              onNavigate={() => undefined}
             />
           ))}
           <p className="nav-caption nav-caption-spaced">Manage</p>
@@ -165,7 +169,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               label={item.label}
               icon={item.icon}
               collapsed={collapsed}
-              onNavigate={() => setMenuOpen(false)}
+              onNavigate={() => undefined}
             />
           ))}
         </nav>
@@ -201,19 +205,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {menuOpen ? <button className="sidebar-scrim" type="button" aria-label="Close navigation" onClick={() => setMenuOpen(false)} /> : null}
-
       <div className={cn("app-main", collapsed && "app-main-expanded")}>
         <header className="topbar">
           <div className="topbar-left">
-            <button
-              className="menu-button icon-button"
-              type="button"
-              onClick={() => setMenuOpen(true)}
-              aria-label="Open navigation"
-            >
-              <Menu size={21} />
-            </button>
             <div className="workspace-select">
               <span className="workspace-dot" />
               <span>{data.gym.name}</span>
@@ -237,11 +231,11 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
             <Link
               href="/payments/verification"
               className="notification-button"
-              aria-label={`${pending} payment submissions awaiting review`}
-              title="Payment verification queue"
+              aria-label={`${totalAlerts} items awaiting review`}
+              title="Verification Center"
             >
               <Bell size={17} />
-              {pending > 0 ? <span>{pending}</span> : null}
+              {totalAlerts > 0 ? <span>{totalAlerts}</span> : null}
             </Link>
             <div className="owner-control">
               <Avatar name={data.ownerProfile.name} size="sm" color="#139c6b" />
@@ -263,6 +257,38 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         </header>
         <main className="page-content">{children}</main>
       </div>
+
+      {/* Mobile Floating Horizontal Liquid Navigation Dock */}
+      <nav className="mobile-floating-dock" aria-label="Mobile navigation">
+        {mobileDockNav.map((item) => {
+          const Icon = item.icon;
+          const active = isNavActive(pathname, item.href, item.matchPrefixes);
+          const showDot = "showPending" in item && item.showPending && totalAlerts > 0;
+          const isRippling = rippleKey === item.href;
+
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-label={item.label}
+              aria-current={active ? "page" : undefined}
+              onClick={() => {
+                setRippleKey(`${item.href}`);
+                window.setTimeout(() => setRippleKey((curr) => (curr === item.href ? null : curr)), 650);
+              }}
+              className={cn("mobile-dock-item", active && "mobile-dock-item-active")}
+            >
+              {active ? <span key={pathname} className="mobile-dock-liquid" aria-hidden="true" /> : null}
+              {isRippling ? <span className="mobile-dock-ripple" aria-hidden="true" /> : null}
+              <span className="mobile-dock-icon">
+                <Icon size={18} strokeWidth={active ? 2.35 : 1.9} />
+                {showDot && !active ? <span className="mobile-dock-dot" aria-hidden="true" /> : null}
+              </span>
+              <span className="mobile-dock-label">{item.shortLabel}</span>
+            </Link>
+          );
+        })}
+      </nav>
     </div>
   );
 }

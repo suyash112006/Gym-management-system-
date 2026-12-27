@@ -9,7 +9,6 @@ const PROTECTED_PREFIXES = [
   "/plans",
   "/payments",
   "/renewals",
-  "/attendance",
   "/automation",
   "/reports",
   "/settings",
