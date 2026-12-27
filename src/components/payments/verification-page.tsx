@@ -265,46 +265,58 @@ export function VerificationPage() {
                     ? formatCurrency(plan.pricePaise)
                     : "—";
                 return (
-                  <article key={member.id} className="mobile-record-card">
-                    <div className="mobile-record-top">
-                      <div className="table-person">
+                  <article
+                    key={member.id}
+                    className="grid gap-3 rounded-2xl border border-[#2A3036] bg-[#181D22] p-4"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
                         <Avatar name={member.fullName} color={member.avatarColor} />
-                        <div>
-                          <strong style={{ display: "block", fontSize: 13.5, color: "var(--ink)" }}>
+                        <div className="min-w-0">
+                          <strong className="block truncate text-[14px] font-bold text-[#F5F7F2]">
                             {member.fullName}
                           </strong>
-                          <small style={{ color: "var(--ink-faint)", fontSize: 11.5, whiteSpace: "nowrap" }}>
+                          <small className="block whitespace-nowrap text-[11.5px] text-[#737B83] tabular-nums">
                             {member.phone}
                           </small>
                         </div>
                       </div>
-                      <StatusBadge status="PENDING_PAYMENT" tone="warning" />
+                      <div className="shrink-0">
+                        <StatusBadge status="PENDING_PAYMENT" tone="warning" />
+                      </div>
                     </div>
-                    <div className="mobile-record-meta">
-                      <div>
-                        <strong style={{ fontSize: 12.5 }}>
-                          {plan?.name ?? "Plan"} · <span style={{ color: "#C6F135" }}>{amountText}</span>
-                        </strong>
+
+                    <div className="flex items-center justify-between gap-3 border-y border-[#2A3036] py-2.5">
+                      <div className="min-w-0">
+                        <span className="block text-[13px] font-bold text-[#F5F7F2]">
+                          {plan?.name ?? "Plan"}
+                        </span>
                         {invoice ? (
-                          <span style={{ fontFamily: "ui-monospace, monospace" }}>{invoice.invoiceNumber}</span>
+                          <span className="block font-mono text-[10.5px] text-[#737B83]">
+                            {invoice.invoiceNumber}
+                          </span>
                         ) : null}
                       </div>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                        <Button
-                          size="sm"
-                          loading={sendingMemberId === member.id}
-                          onClick={() => void sendRegistrationQr(entry)}
-                        >
-                          <QrCode size={13} /> Send QR on WhatsApp <Send size={12} />
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => verifyAndActivate(entry)}
-                        >
-                          <CheckCircle2 size={13} /> Verify &amp; Activate
-                        </Button>
-                      </div>
+                      <strong className="shrink-0 text-[16px] font-extrabold text-[#C6F135] tabular-nums">
+                        {amountText}
+                      </strong>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => verifyAndActivate(entry)}
+                      >
+                        <CheckCircle2 size={13} /> Verify
+                      </Button>
+                      <Button
+                        size="sm"
+                        loading={sendingMemberId === member.id}
+                        onClick={() => void sendRegistrationQr(entry)}
+                      >
+                        <QrCode size={13} /> Send QR <Send size={11} />
+                      </Button>
                     </div>
                   </article>
                 );
