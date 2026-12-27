@@ -93,12 +93,72 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
-  const [rippleKey, setRippleKey] = useState<string | null>(null);
+  const [optimisticHref, setOptimisticHref] = useState<string | null>(null);
+  const [sliderStyle, setSliderStyle] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+  const [sliderMoving, setSliderMoving] = useState(false);
+  const [sliderDir, setSliderDir] = useState<"left" | "right">("right");
+  const prevIndexRef = useRef<number>(-1);
+  const dockRef = useRef<HTMLElement>(null);
+  const dockItemRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
+  const moveTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { data } = useGymStore();
   const pending = data.paymentSubmissions.filter((submission) => submission.status === "PENDING_VERIFICATION").length;
   const newSignups = data.members.filter((member) => member.status === "PENDING_PAYMENT").length;
   const totalAlerts = pending + newSignups;
+
+  // Clear optimistic tab once pathname finishes updating.
+  useEffect(() => {
+    setOptimisticHref(null);
+  }, [pathname]);
+
+  const activeDockHref =
+    optimisticHref ??
+    mobileDockNav.find((item) => isNavActive(pathname, item.href, item.matchPrefixes))?.href ??
+    "/dashboard";
+
+  // Smoothly measure & glide the shared liquid pill whenever the active tab or layout changes.
+  useEffect(() => {
+    const activeIndex = mobileDockNav.findIndex((item) => item.href === activeDockHref);
+    if (prevIndexRef.current !== -1 && activeIndex !== -1 && prevIndexRef.current !== activeIndex) {
+      setSliderDir(activeIndex > prevIndexRef.current ? "right" : "left");
+      setSliderMoving(true);
+      if (moveTimerRef.current !== null) window.clearTimeout(moveTimerRef.current);
+      moveTimerRef.current = window.setTimeout(() => setSliderMoving(false), 520);
+    }
+    prevIndexRef.current = activeIndex;
+
+    const measure = () => {
+      const dockEl = dockRef.current;
+      const itemEl = dockItemRefs.current[activeDockHref];
+      if (!dockEl || !itemEl) return;
+      const dockRect = dockEl.getBoundingClientRect();
+      const itemRect = itemEl.getBoundingClientRect();
+      if (itemRect.width === 0) return;
+      setSliderStyle({
+        left: itemRect.left - dockRect.left,
+        width: itemRect.width,
+        ready: true,
+      });
+    };
+
+    measure();
+    const raf1 = window.requestAnimationFrame(measure);
+    const t1 = window.setTimeout(measure, 160);
+    const t2 = window.setTimeout(measure, 360);
+
+    window.addEventListener("resize", measure);
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+      window.removeEventListener("resize", measure);
+    };
+  }, [activeDockHref]);
 
   useEffect(() => {
     function handleKeyDown(event: KeyboardEvent) {
@@ -258,30 +318,48 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Floating Horizontal Liquid Navigation Dock */}
-      <nav className="mobile-floating-dock" aria-label="Mobile navigation">
+      {/* Mobile Floating Horizontal Apple-Fluid Liquid Navigation Dock */}
+      <nav ref={dockRef} className="mobile-floating-dock" aria-label="Mobile navigation">
+        {sliderStyle.ready ? (
+          <span
+            aria-hidden="true"
+            className={cn(
+              "mobile-dock-slider",
+              sliderMoving && "mobile-dock-slider-moving",
+              sliderMoving && (sliderDir === "right" ? "mobile-dock-stretch-right" : "mobile-dock-stretch-left"),
+            )}
+            style={{
+              width: `${sliderStyle.width}px`,
+              transform: `translate3d(${sliderStyle.left}px, 0, 0)`,
+            }}
+          >
+            <span className="mobile-dock-slider-sheen" />
+          </span>
+        ) : null}
+
         {mobileDockNav.map((item) => {
           const Icon = item.icon;
-          const active = isNavActive(pathname, item.href, item.matchPrefixes);
+          const active = item.href === activeDockHref;
           const showDot = "showPending" in item && item.showPending && totalAlerts > 0;
-          const isRippling = rippleKey === item.href;
 
           return (
             <Link
               key={item.href}
+              ref={(el) => {
+                dockItemRefs.current[item.href] = el;
+              }}
               href={item.href}
               aria-label={item.label}
               aria-current={active ? "page" : undefined}
               onClick={() => {
-                setRippleKey(`${item.href}`);
-                window.setTimeout(() => setRippleKey((curr) => (curr === item.href ? null : curr)), 650);
+                if (item.href !== activeDockHref) {
+                  setOptimisticHref(item.href);
+                }
               }}
               className={cn("mobile-dock-item", active && "mobile-dock-item-active")}
             >
-              {active ? <span key={pathname} className="mobile-dock-liquid" aria-hidden="true" /> : null}
-              {isRippling ? <span className="mobile-dock-ripple" aria-hidden="true" /> : null}
               <span className="mobile-dock-icon">
-                <Icon size={18} strokeWidth={active ? 2.35 : 1.9} />
+                <Icon size={18} strokeWidth={active ? 2.35 : 1.85} />
                 {showDot && !active ? <span className="mobile-dock-dot" aria-hidden="true" /> : null}
               </span>
               <span className="mobile-dock-label">{item.shortLabel}</span>
