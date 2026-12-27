@@ -46,7 +46,7 @@ function monthKey(date: Date) {
 }
 
 export function OverviewPage() {
-  const { data, hydrated } = useGymStore();
+  const { data } = useGymStore();
   const clock = useCurrentTimestamp();
 
   const [period, setPeriod] = useState<PeriodKey>("30d");
@@ -235,27 +235,20 @@ export function OverviewPage() {
     <div style={{ display: "grid", gap: 18 }}>
       {/* Executive Header (FoodShare + Gate Pass inspired) */}
       <header className="page-header" style={{ marginBottom: 2 }}>
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-              <span className="live-pill">
-                <span className="live-pill-dot" aria-hidden="true" />
-                {hydrated ? "Operations Live" : "Syncing"}
-              </span>
-              <span className="demo-note">Demo workspace · Local data</span>
-            </div>
-
-            <Link
-              href={`/join/${data.gym.slug}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex h-10 shrink-0 items-center gap-2 rounded-xl border border-[#2A3036] bg-[#14181C] px-3.5 text-[12.5px] font-bold text-[#F5F7F2] transition hover:border-[#C6F135]/60 hover:bg-[#1C2228] min-[841px]:hidden"
-            >
-              <QrCode size={15} />
-              <span>Member registration</span>
-            </Link>
-          </div>
-          <h1 className="page-title" style={{ marginTop: 10 }}>
+        <div className="w-full min-w-0">
+          <Link
+            href={`/join/${data.gym.slug}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-3 flex h-11 w-full items-center justify-between rounded-xl border border-[#2A3036] bg-[#14181C] px-4 text-[13px] font-bold text-[#F5F7F2] transition hover:border-[#C6F135]/60 hover:bg-[#1C2228] min-[841px]:hidden"
+          >
+            <span className="inline-flex items-center gap-2.5">
+              <QrCode size={16} className="text-[#C6F135]" />
+              Member registration
+            </span>
+            <ArrowUpRight size={16} className="text-[#A1A8AE]" />
+          </Link>
+          <h1 className="page-title">
             Welcome back, {data.ownerProfile.name.split(" ")[0]}
           </h1>
           <p className="page-subtitle">
