@@ -1320,16 +1320,19 @@ a { color: inherit; text-decoration: none; }
   border-radius: 13px;
   border: 1px solid var(--border);
   background: var(--surface-well);
+  min-width: 0;
+  overflow: hidden;
 }
 .mobile-record-top {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 .mobile-record-top .table-person {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 160px;
 }
 .mobile-record-top .table-person > div {
   min-width: 0;
@@ -1344,11 +1347,19 @@ a { color: inherit; text-decoration: none; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--border);
   font-size: 11.5px;
   color: var(--ink-soft);
+}
+.mobile-record-meta > div {
+  min-width: 0;
+  flex: 1 1 140px;
+}
+.mobile-record-meta .button {
+  flex-shrink: 0;
 }
 .mobile-record-meta strong {
   color: var(--ink);
