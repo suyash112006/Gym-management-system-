@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, CheckCircle2, ExternalLink, RefreshCw, Search, Send, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, RefreshCw, Search, Send, Users } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -230,12 +230,8 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
       const expiryText = formatDate(currentMembership.endDate);
       const startText = formatDate(startDate);
       const messageText = `Hi ${member?.fullName ?? "Member"}, your ${planLabel} plan at ${data.gym.name} expires on ${expiryText}. Renewal amount: ${amountText} (new term starts ${startText}). Scan the attached UPI QR code to pay and share your UTR to activate!`;
-      const upiBlock =
-        data.paymentSettings.upiEnabled && (data.paymentSettings.upiId || data.paymentSettings.accountHolder)
-          ? `\n\n💳 UPI Payment Details\n${data.paymentSettings.accountHolder ? `- Account: ${data.paymentSettings.accountHolder}\n` : ""}${data.paymentSettings.upiId ? `- UPI ID: ${data.paymentSettings.upiId}\n` : ""}${data.paymentSettings.instructions ? `- Note: ${data.paymentSettings.instructions}` : ""}`
-          : "";
       const waDigits = (member?.phone ?? "").replace(/\D/g, "");
-      const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText + upiBlock)}`;
+      const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText)}`;
 
       let apiOk = false;
       let sentWithQr = false;
@@ -266,17 +262,11 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             apiError = json.error || `WhatsApp API returned HTTP ${res.status}.`;
           }
         } catch {
-          apiError = "Could not reach WhatsApp API.";
+          apiError = "Could not reach WhatsApp API. Use the Open in WhatsApp button below.";
         }
       }
 
-      // If Meta API cannot send directly (e.g. test number #131030 not in allowed list),
-      // immediately open the member's WhatsApp chat with the pre-filled message & UPI details.
-      if (!apiOk && waDigits.length >= 10) {
-        window.open(waFallbackUrl, "_blank", "noopener,noreferrer");
-      }
-
-      setSentResult({ message: messageText + upiBlock, waFallbackUrl, sentWithQr, apiOk, apiError });
+      setSentResult({ message: messageText, waFallbackUrl, sentWithQr, apiOk, apiError });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
     } finally {
@@ -303,15 +293,17 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             {sentResult.message}
           </div>
           <div className="form-actions" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <Button type="button" variant="outline" onClick={closeAll}>
+              Done
+            </Button>
             <a
               href={sentResult.waFallbackUrl}
               target="_blank"
               rel="noopener noreferrer"
-              className="button button-outline button-sm"
+              className="button button-primary"
             >
-              Open in WhatsApp <ExternalLink size={12} />
+              <Send size={14} /> Send to WhatsApp
             </a>
-            <Button type="button" onClick={closeAll}>Done</Button>
           </div>
         </div>
       ) : (
