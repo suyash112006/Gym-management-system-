@@ -7,6 +7,7 @@ import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, SectionHeading, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { formatCurrency } from "@/lib/utils";
+import { openWhatsAppDirect } from "@/lib/open-whatsapp";
 
 export function VerificationPage() {
   const { data, recordCashPayment, updateMemberStatus } = useGymStore();
@@ -111,8 +112,7 @@ export function VerificationPage() {
     if (apiSent) {
       showToast("success", `Payment QR sent on WhatsApp to ${member.fullName}!`);
     } else {
-      const win = window.open(waUrl, "_blank", "noopener,noreferrer");
-      if (!win) window.location.assign(waUrl);
+      openWhatsAppDirect(member.phone, finalText);
       showToast("amber", `Opened WhatsApp chat for ${member.fullName} with QR link.`);
     }
   }

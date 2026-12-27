@@ -25,6 +25,7 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { SendWhatsAppModal } from "@/components/members/send-whatsapp-modal";
 import type { Member, MemberStatus, Membership, Plan } from "@/lib/types";
 import { cn, formatCurrency, formatDate, memberStatusTone, statusLabel } from "@/lib/utils";
+import { openWhatsAppDirect } from "@/lib/open-whatsapp";
 import { useLocalToday } from "@/lib/client-hooks";
 
 const statuses: MemberStatus[] = ["ACTIVE", "PENDING_PAYMENT", "EXPIRING_SOON", "EXPIRED", "SUSPENDED", "CANCELLED"];
@@ -554,9 +555,9 @@ function MemberDetails({ member, onClose }: { member: Member | null; onClose: ()
           <a href={`tel:${member.phone.replaceAll(" ", "")}`}>
             <Button variant="outline" type="button"><Phone size={15} /> Call member</Button>
           </a>
-          <a href={`https://wa.me/${member.phone.replace(/\D/g, "")}`} target="_blank" rel="noreferrer">
-            <Button variant="outline" type="button"><Send size={15} /> WhatsApp</Button>
-          </a>
+          <Button variant="outline" type="button" onClick={() => openWhatsAppDirect(member.phone)}>
+            <Send size={15} /> WhatsApp
+          </Button>
           <Button type="button" onClick={onClose}>Done</Button>
         </div>
       </div>

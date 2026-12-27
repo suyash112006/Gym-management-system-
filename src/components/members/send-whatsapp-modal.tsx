@@ -5,6 +5,7 @@ import { CheckCircle2, ExternalLink, QrCode, Send } from "lucide-react";
 import { Button, Modal } from "@/components/ui";
 import { StyledSelect } from "@/components/ui/styled-select";
 import { formatCurrency, formatDate } from "@/lib/utils";
+import { buildWhatsAppDeepLink } from "@/lib/open-whatsapp";
 import type { Member, Membership, Plan } from "@/lib/types";
 
 type MessageType = "renewal" | "expired" | "payment_qr" | "welcome" | "custom";
@@ -128,8 +129,7 @@ export function SendWhatsAppModal({
     }
   }
 
-  const waDigits = member.phone.replace(/\D/g, "");
-  const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(text)}`;
+  const waFallbackUrl = buildWhatsAppDeepLink(member.phone, text);
 
   return (
     <Modal

@@ -8,6 +8,7 @@ import { AnimatedNumber } from "@/components/ui/animated-number";
 import { StyledSelect } from "@/components/ui/styled-select";
 import type { Membership } from "@/lib/types";
 import { cn, formatCurrency, formatDate, memberStatusTone, membershipEndDate } from "@/lib/utils";
+import { openWhatsAppDirect } from "@/lib/open-whatsapp";
 import { useLocalToday } from "@/lib/client-hooks";
 
 type FilterKey = "ALL" | "EXPIRING_SOON" | "EXPIRED" | "ACTIVE";
@@ -301,13 +302,10 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
         : displayMessage;
       const finalWaUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(fallbackBody)}`;
 
-      // Close the modal immediately and open the member's WhatsApp chat directly (no second card).
+      // Close the modal immediately and open native WhatsApp directly (no api.whatsapp.com page).
       closeAll();
       if (member?.phone) {
-        const win = window.open(finalWaUrl, "_blank", "noopener,noreferrer");
-        if (!win) {
-          window.location.assign(finalWaUrl);
-        }
+        openWhatsAppDirect(member.phone, fallbackBody);
       }
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
