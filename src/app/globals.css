@@ -1463,8 +1463,58 @@ button:disabled { cursor: not-allowed; opacity: .55; }
   .workspace-select { font-size: 12px; }
   .form-grid, .form-grid-3 { grid-template-columns: 1fr; }
   .form-span-2 { grid-column: span 1; }
-  .modal-backdrop { padding: 8px; }
-  .modal-header, .modal-content { padding-left: 16px; padding-right: 16px; }
+  .modal-backdrop {
+    z-index: 90;
+    padding: 12px;
+    align-items: center;
+  }
+  .modal, .modal-wide {
+    width: 100%;
+    max-width: min(100%, 420px);
+    max-height: calc(100dvh - 28px);
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 18px;
+  }
+  .modal-header {
+    flex-shrink: 0;
+    padding: 14px 16px 12px;
+    gap: 10px;
+  }
+  .modal-header h2 { font-size: 15.5px; line-height: 1.25; }
+  .modal-header p { font-size: 11.5px; margin-top: 2px; }
+  .modal-content {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px 16px;
+  }
+  .modal-content .notice {
+    padding: 9px 11px;
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .modal-content .form-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 12px;
+  }
+  .modal-content .form-actions .button {
+    flex: 1 1 auto;
+    min-height: 38px;
+    padding: 0 14px;
+    font-size: 12.5px;
+  }
+  .modal-content .form-actions > a {
+    flex: 1 1 auto;
+    display: inline-flex;
+  }
+  .modal-content .form-actions > a .button {
+    width: 100%;
+  }
   .filters { padding: 12px; }
   .data-table th, .data-table td { padding-left: 9px; padding-right: 9px; }
   .health-legend { grid-template-columns: 1fr; }
