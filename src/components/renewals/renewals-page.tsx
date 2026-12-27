@@ -1,8 +1,7 @@
 "use client";
 
 import { FormEvent, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
-import { AlertTriangle, CalendarClock, CheckCircle2, RefreshCw, Search, Send, Users } from "lucide-react";
+import { AlertTriangle, CalendarClock, CheckCircle2, ExternalLink, RefreshCw, Search, Send, Users } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -191,8 +190,15 @@ export function RenewalsPage() {
 
 function RenewalModal({ membership, onClose }: { membership: Membership | null; onClose: () => void }) {
   const { data, renewMember } = useGymStore();
-  const router = useRouter();
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [sentResult, setSentResult] = useState<{
+    message: string;
+    waFallbackUrl: string;
+    sentWithQr: boolean;
+    apiOk: boolean;
+    apiError?: string;
+  } | null>(null);
   const today = useLocalToday();
   if (!membership) return null;
 
@@ -200,51 +206,134 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
   const member = data.members.find((item) => item.id === currentMembership.memberId);
   const currentPlan = data.plans.find((item) => item.id === currentMembership.planId);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  function closeAll() {
+    setError("");
+    setSentResult(null);
+    setBusy(false);
+    onClose();
+  }
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError("");
+    setBusy(true);
     const form = new FormData(event.currentTarget);
     const planId = String(form.get("planId"));
     const startDate = String(form.get("startDate"));
+    const chosenPlan = data.plans.find((plan) => plan.id === planId) ?? currentPlan;
+
     try {
-      const result = renewMember({ memberId: currentMembership.memberId, planId, startDate });
-      onClose();
-      router.push(`/join/${data.gym.slug}/pay/${result.invoiceId}`);
+      renewMember({ memberId: currentMembership.memberId, planId, startDate });
+
+      const planLabel = chosenPlan?.name ?? "Membership";
+      const amountText = chosenPlan ? formatCurrency(chosenPlan.pricePaise) : "₹1,500";
+      const expiryText = formatDate(currentMembership.endDate);
+      const startText = formatDate(startDate);
+      const messageText = `Hi ${member?.fullName ?? "Member"}, your ${planLabel} plan at ${data.gym.name} expires on ${expiryText}. Renewal amount: ${amountText} (new term starts ${startText}). Scan the attached UPI QR code to pay and share your UTR to activate!`;
+      const waDigits = (member?.phone ?? "").replace(/\D/g, "");
+      const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText)}`;
+
+      let apiOk = false;
+      let sentWithQr = false;
+      let apiError: string | undefined;
+
+      if (member?.phone) {
+        try {
+          const res = await fetch("/api/whatsapp/send-member", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phone: member.phone,
+              memberName: member.fullName,
+              message: messageText,
+              includeQr: true,
+              gymName: data.gym.name,
+            }),
+          });
+          const json = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            sentWithQr?: boolean;
+            error?: string;
+          };
+          if (res.ok && json.ok) {
+            apiOk = true;
+            sentWithQr = Boolean(json.sentWithQr);
+          } else {
+            apiError = json.error || `WhatsApp API returned HTTP ${res.status}.`;
+          }
+        } catch {
+          apiError = "Could not reach WhatsApp API. Use the Open in WhatsApp button below.";
+        }
+      }
+
+      setSentResult({ message: messageText, waFallbackUrl, sentWithQr, apiOk, apiError });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
+    } finally {
+      setBusy(false);
     }
   }
 
   return (
-    <Modal open={Boolean(currentMembership)} onClose={onClose} title="Create renewal invoice" description={`${member?.fullName} · current plan: ${currentPlan?.name ?? "-"}`}>
-      <form onSubmit={submit}>
-        <div className="notice notice-amber">
-          <CalendarClock size={16} /> This creates a pending invoice. The new membership term activates only after payment verification or confirmed cash collection.
-        </div>
-        <div className="form-grid" style={{ marginTop: 15 }}>
-          <div className="field">
-            <label htmlFor="renew-plan">Renewal plan</label>
-            <StyledSelect
-              id="renew-plan"
-              name="planId"
-              defaultValue={currentPlan?.id}
-              options={data.plans.filter((plan) => plan.active).map((plan) => ({
-                value: plan.id,
-                label: `${plan.name} - ${formatCurrency(plan.pricePaise)}`,
-              }))}
-            />
+    <Modal open={Boolean(currentMembership)} onClose={closeAll} title="Send renewal on WhatsApp" description={`${member?.fullName} · current plan: ${currentPlan?.name ?? "-"}`}>
+      {sentResult ? (
+        <div style={{ display: "grid", gap: 14 }}>
+          {sentResult.apiOk ? (
+            <div className="notice">
+              <CheckCircle2 size={16} />
+              Renewal invoice created &amp; sent on WhatsApp{sentResult.sentWithQr ? " with your UPI QR photo" : ""}!
+            </div>
+          ) : (
+            <div className="notice notice-amber">
+              <CalendarClock size={16} />
+              Renewal invoice created. {sentResult.apiError}
+            </div>
+          )}
+          <div style={{ padding: "12px 14px", borderRadius: 12, background: "var(--surface-well)", border: "1px solid var(--border)", fontSize: 12.5, color: "var(--ink)", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+            {sentResult.message}
           </div>
-          <div className="field">
-            <label htmlFor="renew-start">New term starts</label>
-            <input id="renew-start" className="input" name="startDate" type="date" defaultValue={currentMembership.endDate} min={today} required />
+          <div className="form-actions" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+            <a
+              href={sentResult.waFallbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="button button-outline button-sm"
+            >
+              Open in WhatsApp <ExternalLink size={12} />
+            </a>
+            <Button type="button" onClick={closeAll}>Done</Button>
           </div>
         </div>
-        {error ? <p className="notice notice-danger" style={{ marginTop: 14 }}>{error}</p> : null}
-        <div className="form-actions">
-          <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit"><Send size={15} /> Create payment request</Button>
-        </div>
-      </form>
+      ) : (
+        <form onSubmit={(e) => void submit(e)}>
+          <div className="notice notice-amber">
+            <CalendarClock size={16} /> Creates a pending invoice and sends the renewal text with your UPI QR photo straight to the member on WhatsApp.
+          </div>
+          <div className="form-grid" style={{ marginTop: 15 }}>
+            <div className="field">
+              <label htmlFor="renew-plan">Renewal plan</label>
+              <StyledSelect
+                id="renew-plan"
+                name="planId"
+                defaultValue={currentPlan?.id}
+                options={data.plans.filter((plan) => plan.active).map((plan) => ({
+                  value: plan.id,
+                  label: `${plan.name} - ${formatCurrency(plan.pricePaise)}`,
+                }))}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="renew-start">New term starts</label>
+              <input id="renew-start" className="input" name="startDate" type="date" defaultValue={currentMembership.endDate} min={today} required />
+            </div>
+          </div>
+          {error ? <p className="notice notice-danger" style={{ marginTop: 14 }}>{error}</p> : null}
+          <div className="form-actions">
+            <Button type="button" variant="ghost" onClick={closeAll}>Cancel</Button>
+            <Button type="submit" loading={busy}><Send size={15} /> Create &amp; send on WhatsApp</Button>
+          </div>
+        </form>
+      )}
     </Modal>
   );
 }
