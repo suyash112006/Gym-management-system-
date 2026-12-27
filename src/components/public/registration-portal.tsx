@@ -103,7 +103,7 @@ export function RegistrationPortal({ slug }: { slug: string }) {
             Join {data.gym.name}
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-[#A1A8AE]">
-            Select your membership plan, enter your details, and complete payment in under two minutes.
+            Select your membership plan, enter your details, and receive your WhatsApp payment QR link in minutes.
           </p>
         </div>
       </div>
@@ -286,17 +286,17 @@ export function RegistrationPortal({ slug }: { slug: string }) {
               <LoaderCircle size={17} className="animate-spin" />
             ) : (
               <>
-                Continue to payment <ArrowRight size={16} />
+                Complete registration <ArrowRight size={16} />
               </>
             )}
           </button>
 
           <div className="mt-4 flex items-center justify-between gap-2 text-[11px] text-[#737B83]">
             <span className="inline-flex items-center gap-1.5">
-              <MessageCircle size={13} className="text-[#22C55E]" /> Next: UPI QR payment
+              <MessageCircle size={13} className="text-[#22C55E]" /> Next: WhatsApp QR link
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <ShieldCheck size={13} className="text-[#22C55E]" /> Manual verification
+              <ShieldCheck size={13} className="text-[#22C55E]" /> Owner verification
             </span>
           </div>
         </section>
