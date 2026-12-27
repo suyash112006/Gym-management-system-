@@ -93,7 +93,7 @@ export async function POST(request: Request) {
     return Response.json({ ok: true, ...res });
   }
 
-  // expiry_sweep: checks expiring in 3 days, expiring today, and expired memberships
+  // expiry_sweep: checks live workspace memberships (3 days left, expiring today, expired)
   const db = getServiceRoleSupabaseClient();
   if (!db) {
     return Response.json({ error: "Supabase service key not configured." }, { status: 500 });
@@ -102,40 +102,66 @@ export async function POST(request: Request) {
   const targetGym = isJob ? parsed.data.gymId ?? null : gymId;
   const in3Days = dateOffsetIso(3);
   const today = dateOffsetIso(0);
+  const minus3Days = dateOffsetIso(-3);
 
-  let expQuery = db
-    .from("memberships")
-    .select("id, gym_id, end_on, members(full_name)")
-    .eq("status", "active")
-    .in("end_on", [in3Days, today]);
+  let stateQuery = db.from("gym_workspace_state").select("gym_id, data");
+  if (targetGym) stateQuery = stateQuery.eq("gym_id", targetGym);
+  const { data: stateRows } = await stateQuery;
 
-  if (targetGym) expQuery = expQuery.eq("gym_id", targetGym);
-  const { data: expiring } = await expQuery;
-
+  let checked = 0;
   let totalSent = 0;
   const alerts: Array<{ gymId: string; title: string; body: string }> = [];
 
-  const grouped = new Map<string, { in3: number; today: number }>();
-  for (const row of expiring ?? []) {
+  for (const row of stateRows ?? []) {
     const gId = row.gym_id as string;
-    const current = grouped.get(gId) ?? { in3: 0, today: 0 };
-    if (row.end_on === in3Days) current.in3 += 1;
-    if (row.end_on === today) current.today += 1;
-    grouped.set(gId, current);
-  }
+    const workspace = row.data as {
+      memberships?: Array<{ memberId: string; endDate?: string; status?: string }>;
+      members?: Array<{ id: string; fullName?: string; status?: string }>;
+    };
+    const memberships = Array.isArray(workspace?.memberships) ? workspace.memberships : [];
+    const membersById = new Map((workspace?.members ?? []).map((m) => [m.id, m]));
+    checked += memberships.length;
 
-  for (const [gId, counts] of grouped.entries()) {
-    if (counts.in3 > 0) {
-      const title = "Memberships expiring in 3 days";
-      const body = `${counts.in3} member${counts.in3 === 1 ? "" : "s"} expire on ${in3Days}. Open Renewals to follow up.`;
-      const r = await sendPushToUserOrGym({ gymId: gId }, { title, body, url: "/renewals", tag: `exp-3d-${in3Days}` });
+    const in3Names: string[] = [];
+    const todayNames: string[] = [];
+    const expiredNames: string[] = [];
+
+    for (const ms of memberships) {
+      if (!ms.endDate) continue;
+      if (ms.status === "PENDING_PAYMENT" || ms.status === "CANCELLED" || ms.status === "SUSPENDED") continue;
+      const memberName = membersById.get(ms.memberId)?.fullName || "Member";
+      if (ms.endDate === in3Days) in3Names.push(memberName);
+      if (ms.endDate === today) todayNames.push(memberName);
+      if (ms.endDate === minus3Days || ms.status === "EXPIRED") expiredNames.push(memberName);
+    }
+
+    if (in3Names.length > 0) {
+      const title = "Memberships Expiring in 3 Days";
+      const body = `${in3Names.length} member${in3Names.length === 1 ? "" : "s"} (${in3Names.slice(0, 3).join(", ")}) expire on ${in3Days}.`;
+      const r = await sendPushToUserOrGym(
+        { gymId: gId },
+        { title, body, url: "/renewals", tag: `exp-3d-${in3Days}`, requireInteraction: true },
+      );
       totalSent += r.sent;
       alerts.push({ gymId: gId, title, body });
     }
-    if (counts.today > 0) {
-      const title = "Memberships expiring today!";
-      const body = `${counts.today} member${counts.today === 1 ? "" : "s"} expire today (${today}).`;
-      const r = await sendPushToUserOrGym({ gymId: gId }, { title, body, url: "/renewals", tag: `exp-today-${today}` });
+    if (todayNames.length > 0) {
+      const title = "Memberships Expiring Today!";
+      const body = `${todayNames.length} member${todayNames.length === 1 ? "" : "s"} (${todayNames.slice(0, 3).join(", ")}) expire today.`;
+      const r = await sendPushToUserOrGym(
+        { gymId: gId },
+        { title, body, url: "/renewals", tag: `exp-today-${today}`, requireInteraction: true },
+      );
+      totalSent += r.sent;
+      alerts.push({ gymId: gId, title, body });
+    }
+    if (expiredNames.length > 0) {
+      const title = "Expired Memberships Follow-up";
+      const body = `${expiredNames.length} member${expiredNames.length === 1 ? "" : "s"} (${expiredNames.slice(0, 3).join(", ")}) need renewal.`;
+      const r = await sendPushToUserOrGym(
+        { gymId: gId },
+        { title, body, url: "/renewals", tag: `exp-overdue-${today}` },
+      );
       totalSent += r.sent;
       alerts.push({ gymId: gId, title, body });
     }
@@ -143,7 +169,7 @@ export async function POST(request: Request) {
 
   return Response.json({
     ok: true,
-    checked: (expiring ?? []).length,
+    checked,
     alertsSent: alerts.length,
     devicesNotified: totalSent,
     alerts,

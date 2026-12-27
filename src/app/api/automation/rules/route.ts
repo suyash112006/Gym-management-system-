@@ -337,15 +337,20 @@ export async function POST(request: Request) {
       dailyRevenueSummary: { title: "Daily Revenue Summary", url: "/reports" },
     };
     const pushMeta = pushTitleMap[key] ?? { title: "Plexus Fitness Alert", url: "/dashboard" };
-    void sendPushToUserOrGym(
-      {},
-      {
-        title: pushMeta.title,
-        body: rawMessage.replace(/\*/g, "").slice(0, 180),
-        url: pushMeta.url,
-        tag: `rule-${key}`,
-      },
-    ).catch(() => undefined);
+    try {
+      await sendPushToUserOrGym(
+        {},
+        {
+          title: pushMeta.title,
+          body: rawMessage.replace(/\*/g, "").slice(0, 180),
+          url: pushMeta.url,
+          tag: `rule-${key}-${Date.now()}`,
+          requireInteraction: key === "registrationConfirmation" || key === "expiryNotification",
+        },
+      );
+    } catch {
+      // ignore push delivery failures
+    }
 
     const logEntry: RuleLog = {
       id: `run_${Date.now()}`,

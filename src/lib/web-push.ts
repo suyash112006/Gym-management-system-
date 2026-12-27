@@ -8,6 +8,7 @@ export type PushPayload = {
   body: string;
   url?: string;
   tag?: string;
+  requireInteraction?: boolean;
 };
 
 let vapidConfigured = false;
@@ -28,11 +29,13 @@ export async function sendPushToUserOrGym(
   payload: PushPayload,
 ): Promise<{ sent: number; failed: number; removed: number }> {
   if (!ensureVapid()) {
+    console.warn("[web-push] VAPID keys missing; skipping push.");
     return { sent: 0, failed: 0, removed: 0 };
   }
 
   const supabase = getServiceRoleSupabaseClient();
   if (!supabase) {
+    console.warn("[web-push] Supabase service role client unavailable.");
     return { sent: 0, failed: 0, removed: 0 };
   }
 
@@ -48,6 +51,7 @@ export async function sendPushToUserOrGym(
 
   const { data: subs, error } = await query;
   if (error || !subs?.length) {
+    if (error) console.error("[web-push] Failed to load subscriptions:", error.message);
     return { sent: 0, failed: 0, removed: 0 };
   }
 
@@ -55,8 +59,17 @@ export async function sendPushToUserOrGym(
     title: payload.title,
     body: payload.body,
     url: payload.url ?? "/dashboard",
-    tag: payload.tag ?? "plexus-alert",
+    tag: payload.tag ?? `plexus-${Date.now()}`,
+    timestamp: Date.now(),
+    requireInteraction: payload.requireInteraction ?? false,
   });
+
+  // High urgency + 24h TTL ensures FCM wakes closed/backgrounded Android & Windows PWAs immediately.
+  const pushOptions = {
+    TTL: 86400,
+    urgency: "high" as const,
+    timeout: 10000,
+  };
 
   let sent = 0;
   let failed = 0;
@@ -74,6 +87,7 @@ export async function sendPushToUserOrGym(
             },
           },
           encoded,
+          pushOptions,
         );
         sent += 1;
       } catch (err: unknown) {
@@ -81,6 +95,7 @@ export async function sendPushToUserOrGym(
           typeof err === "object" && err !== null && "statusCode" in err
             ? Number((err as { statusCode?: number }).statusCode)
             : 0;
+        console.error("[web-push] Delivery failed:", { statusCode, endpointHost: safeHost(sub.endpoint as string) });
         if (statusCode === 404 || statusCode === 410) {
           expiredIds.push(sub.id as string);
         }
@@ -94,4 +109,12 @@ export async function sendPushToUserOrGym(
   }
 
   return { sent, failed, removed: expiredIds.length };
+}
+
+function safeHost(endpoint: string): string {
+  try {
+    return new URL(endpoint).host;
+  } catch {
+    return "unknown";
+  }
 }

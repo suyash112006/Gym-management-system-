@@ -203,17 +203,36 @@ export async function POST(request: Request) {
         status: n8nRes.status,
         extractedUtr: utr,
       });
-      void sendPushToUserOrGym(
-        {},
-        {
-          title: isImage ? "New Payment Screenshot Received" : "New UTR Payment Message",
-          body: `From +${msg.from}${utr ? ` · UTR: ${utr}` : " · Tap to verify"}`,
-          url: "/payments/verification",
-          tag: `wa-pay-${msg.id}`,
-        },
-      ).catch(() => undefined);
+      try {
+        await sendPushToUserOrGym(
+          {},
+          {
+            title: isImage ? "New Payment Screenshot Received" : "New UTR Payment Message",
+            body: `From +${msg.from}${utr ? ` · UTR: ${utr}` : " · Tap to verify"}`,
+            url: "/payments/verification",
+            tag: `wa-pay-${msg.id}`,
+            requireInteraction: true,
+          },
+        );
+      } catch {
+        // non-blocking push error
+      }
     } catch {
       forwarded.push({ messageId: msg.id, n8nOk: false, status: 503 });
+      try {
+        await sendPushToUserOrGym(
+          {},
+          {
+            title: isImage ? "New Payment Screenshot Received" : "New UTR Payment Message",
+            body: `From +${msg.from}${utr ? ` · UTR: ${utr}` : " · Tap to verify"}`,
+            url: "/payments/verification",
+            tag: `wa-pay-${msg.id}`,
+            requireInteraction: true,
+          },
+        );
+      } catch {
+        // non-blocking push error
+      }
     }
   }
 

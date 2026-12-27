@@ -2,7 +2,7 @@
 // Network-first (no-store) for HTML navigations AND Next.js RSC payloads so
 // installed mobile apps always receive every Vercel deployment immediately.
 
-const CACHE_NAME = "plexus-shell-v4";
+const CACHE_NAME = "plexus-shell-v5";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -67,25 +67,37 @@ self.addEventListener("push", (event) => {
     body: "You have a new gym notification.",
     url: "/dashboard",
     tag: "plexus-general",
+    timestamp: Date.now(),
+    requireInteraction: false,
   };
   try {
     if (event.data) {
-      payload = { ...payload, ...event.data.json() };
+      const parsed = event.data.json();
+      payload = { ...payload, ...parsed };
     }
   } catch {
-    if (event.data) {
-      payload.body = event.data.text();
+    try {
+      if (event.data) {
+        payload.body = event.data.text();
+      }
+    } catch {
+      // keep default body
     }
   }
 
+  const iconUrl = new URL("/icons/icon-192.png", self.location.origin).href;
+
   event.waitUntil(
-    self.registration.showNotification(payload.title, {
-      body: payload.body,
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      tag: payload.tag || "plexus-general",
+    self.registration.showNotification(payload.title || "Plexus Fitness OS", {
+      body: payload.body || "You have a new gym notification.",
+      icon: iconUrl,
+      badge: iconUrl,
+      tag: payload.tag || `plexus-${Date.now()}`,
       renotify: true,
-      vibrate: [150, 80, 150],
+      silent: false,
+      requireInteraction: Boolean(payload.requireInteraction),
+      timestamp: typeof payload.timestamp === "number" ? payload.timestamp : Date.now(),
+      vibrate: [200, 100, 200],
       data: { url: payload.url || "/dashboard" },
     }),
   );

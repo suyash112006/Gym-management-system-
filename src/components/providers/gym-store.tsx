@@ -77,6 +77,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
   const [supabaseConnected, setSupabaseConnected] = useState(false);
   const dirtyRef = useRef(false);
   const saveTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
 
   const loadFromSupabase = useCallback(async () => {
     try {
@@ -116,30 +117,43 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
     };
   }, [loadFromSupabase]);
 
-  const persistToSupabase = useCallback((next: GymData) => {
+  const persistToSupabase = useCallback((next: GymData, immediate = false) => {
     dirtyRef.current = true;
     if (saveTimerRef.current !== null) {
       window.clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
-    saveTimerRef.current = window.setTimeout(() => {
+
+    const send = () => {
+      const seq = ++saveSeqRef.current;
+      const bodyStr = JSON.stringify({ slug: next.gym.slug, data: next });
       void fetch("/api/workspace", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ slug: next.gym.slug, data: next }),
+        body: bodyStr,
+        keepalive: bodyStr.length < 60_000,
       })
         .catch(() => undefined)
         .finally(() => {
-          dirtyRef.current = false;
+          if (saveSeqRef.current === seq) {
+            dirtyRef.current = false;
+          }
         });
-    }, 120);
+    };
+
+    if (immediate) {
+      send();
+    } else {
+      saveTimerRef.current = window.setTimeout(send, 120);
+    }
   }, []);
 
   const commit = useCallback(
-    (updater: (current: GymData) => GymData) => {
+    (updater: (current: GymData) => GymData, immediate = false) => {
       setData((current) => {
         const next = updater(current);
         if (next !== current) {
-          persistToSupabase(next);
+          persistToSupabase(next, immediate);
         }
         return next;
       });
@@ -203,52 +217,55 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
       const avatarColors = ["#0f766e", "#2563eb", "#7c3aed", "#be185d", "#b45309", "#15803d"];
       const avatarColor = avatarColors[data.members.length % avatarColors.length];
 
-      commit((current) => ({
-        ...current,
-        members: [
-          {
-            id: memberId,
-            fullName: input.fullName.trim(),
-            phone: cleanPhone,
-            email: input.email?.trim() || undefined,
-            joinedAt: today(),
-            status: "PENDING_PAYMENT",
-            consentWhatsApp: input.consentWhatsApp,
-            avatarColor,
-          },
-          ...current.members,
-        ],
-        memberships: [
-          {
-            id: membershipId,
-            memberId,
-            planId: plan.id,
-            startDate: input.preferredStartDate,
-            endDate: membershipEndDate(input.preferredStartDate, plan.durationDays),
-            status: "PENDING_PAYMENT",
-            createdAt: now(),
-          },
-          ...current.memberships,
-        ],
-        invoices: [
-          {
-            id: invoiceId,
-            invoiceNumber,
-            memberId,
-            membershipId,
-            planId: plan.id,
-            amountPaise: plan.pricePaise,
-            status: "PENDING",
-            issuedAt: today(),
-            dueAt: today(),
-          },
-          ...current.invoices,
-        ],
-        activities: [
-          createActivity("MEMBER", "New member registered", `${input.fullName.trim()} requested ${plan.name} · ${invoiceNumber}`),
-          ...current.activities,
-        ],
-      }));
+      commit(
+        (current) => ({
+          ...current,
+          members: [
+            {
+              id: memberId,
+              fullName: input.fullName.trim(),
+              phone: cleanPhone,
+              email: input.email?.trim() || undefined,
+              joinedAt: today(),
+              status: "PENDING_PAYMENT",
+              consentWhatsApp: input.consentWhatsApp,
+              avatarColor,
+            },
+            ...current.members,
+          ],
+          memberships: [
+            {
+              id: membershipId,
+              memberId,
+              planId: plan.id,
+              startDate: input.preferredStartDate,
+              endDate: membershipEndDate(input.preferredStartDate, plan.durationDays),
+              status: "PENDING_PAYMENT",
+              createdAt: now(),
+            },
+            ...current.memberships,
+          ],
+          invoices: [
+            {
+              id: invoiceId,
+              invoiceNumber,
+              memberId,
+              membershipId,
+              planId: plan.id,
+              amountPaise: plan.pricePaise,
+              status: "PENDING",
+              issuedAt: today(),
+              dueAt: today(),
+            },
+            ...current.invoices,
+          ],
+          activities: [
+            createActivity("MEMBER", "New member registered", `${input.fullName.trim()} requested ${plan.name} · ${invoiceNumber}`),
+            ...current.activities,
+          ],
+        }),
+        true,
+      );
 
       return { memberId, invoiceId, invoiceNumber };
     },
@@ -265,42 +282,45 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
       const invoiceId = uid("invoice");
       const invoiceNumber = nextSequence(data, "PLX");
 
-      commit((current) => ({
-        ...current,
-        memberships: [
-          {
-            id: membershipId,
-            memberId: member.id,
-            planId: plan.id,
-            startDate: input.startDate,
-            endDate: membershipEndDate(input.startDate, plan.durationDays),
-            status: "PENDING_PAYMENT",
-            createdAt: now(),
-          },
-          ...current.memberships,
-        ],
-        invoices: [
-          {
-            id: invoiceId,
-            invoiceNumber,
-            memberId: member.id,
-            membershipId,
-            planId: plan.id,
-            amountPaise: plan.pricePaise,
-            status: "PENDING",
-            issuedAt: today(),
-            dueAt: input.startDate,
-          },
-          ...current.invoices,
-        ],
-        members: current.members.map((item) =>
-          item.id === member.id ? { ...item, status: "PENDING_PAYMENT" } : item,
-        ),
-        activities: [
-          createActivity("MEMBER", "Renewal invoice created", `${member.fullName} requested ${plan.name} renewal · ${invoiceNumber}`),
-          ...current.activities,
-        ],
-      }));
+      commit(
+        (current) => ({
+          ...current,
+          memberships: [
+            {
+              id: membershipId,
+              memberId: member.id,
+              planId: plan.id,
+              startDate: input.startDate,
+              endDate: membershipEndDate(input.startDate, plan.durationDays),
+              status: "PENDING_PAYMENT",
+              createdAt: now(),
+            },
+            ...current.memberships,
+          ],
+          invoices: [
+            {
+              id: invoiceId,
+              invoiceNumber,
+              memberId: member.id,
+              membershipId,
+              planId: plan.id,
+              amountPaise: plan.pricePaise,
+              status: "PENDING",
+              issuedAt: today(),
+              dueAt: input.startDate,
+            },
+            ...current.invoices,
+          ],
+          members: current.members.map((item) =>
+            item.id === member.id ? { ...item, status: "PENDING_PAYMENT" } : item,
+          ),
+          activities: [
+            createActivity("MEMBER", "Renewal invoice created", `${member.fullName} requested ${plan.name} renewal · ${invoiceNumber}`),
+            ...current.activities,
+          ],
+        }),
+        true,
+      );
 
       return { memberId: member.id, invoiceId, invoiceNumber };
     },
@@ -360,7 +380,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
             ...current.activities,
           ],
         };
-      });
+      }, true);
     },
     [commit],
   );
@@ -408,7 +428,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
             ...current.activities,
           ],
         };
-      });
+      }, true);
     },
     [commit],
   );
@@ -433,7 +453,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
             ...current.activities,
           ],
         };
-      });
+      }, true);
     },
     [commit],
   );
@@ -475,7 +495,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
             ...current.activities,
           ],
         };
-      });
+      }, true);
     },
     [commit],
   );
@@ -528,7 +548,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
           attendance: [{ id: uid("attendance"), memberId, checkedInAt: now() }, ...current.attendance],
           activities: [createActivity("ATTENDANCE", "Member check-in", `${member.fullName} checked in at the front desk.`), ...current.activities],
         };
-      });
+      }, true);
     },
     [commit],
   );

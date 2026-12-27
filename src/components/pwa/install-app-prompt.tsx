@@ -97,12 +97,19 @@ export function InstallAppPrompt() {
         return;
       }
 
-      // Permission granted — verify this device is actually subscribed to push.
+      // Permission granted — verify this device is actually subscribed to push and keep server in sync.
       try {
         const reg = await navigator.serviceWorker.ready;
         const sub = await reg.pushManager.getSubscription();
-        if (!sub && active) {
-          setNotifPromptState("ask");
+        if (!sub) {
+          if (active) setNotifPromptState("ask");
+        } else {
+          // Silently re-sync subscription with Supabase so closed-app pushes never lose this device.
+          await fetch("/api/push/subscribe", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(sub.toJSON()),
+          }).catch(() => undefined);
         }
       } catch {
         // ignore

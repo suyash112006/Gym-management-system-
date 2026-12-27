@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { ArrowLeft, CheckCircle2, MessageCircle, QrCode, ShieldCheck } from "lucide-react";
 import { PublicShell } from "@/components/public/public-shell";
 import { useGymStore } from "@/components/providers/gym-store";
@@ -92,6 +91,7 @@ export function PaymentPortal({ slug, invoiceId }: { slug: string; invoiceId: st
           font-size: 13px;
           font-weight: 600;
           text-decoration: none;
+          cursor: pointer;
           transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
         }
         .reg-back-btn:hover {
@@ -206,9 +206,15 @@ export function PaymentPortal({ slug, invoiceId }: { slug: string; invoiceId: st
             <p className="text-xs text-[#A1A8AE]">
               Thank you for choosing <strong className="font-semibold text-[#F5F7F2]">{data.gym.name}</strong>!
             </p>
-            <Link href={`/join/${slug}`} className="reg-back-btn">
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = `/join/${encodeURIComponent(slug)}`;
+              }}
+              className="reg-back-btn"
+            >
               <ArrowLeft size={14} /> Back to registration
-            </Link>
+            </button>
           </div>
         </div>
       </section>

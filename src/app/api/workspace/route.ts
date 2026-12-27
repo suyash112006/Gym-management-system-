@@ -153,17 +153,13 @@ export async function PUT(request: Request) {
   const { supabase, gym } = resolved;
   const incoming = parsed.data.data as unknown as GymData;
 
-  // Detect brand-new member registrations so we can push-notify the owner's installed mobile app.
-  let previousMemberCount = 0;
   const { data: prev } = await supabase
     .from("gym_workspace_state")
     .select("data")
     .eq("gym_id", gym.id)
     .maybeSingle();
 
-  if (prev?.data && Array.isArray((prev.data as GymData).members)) {
-    previousMemberCount = (prev.data as GymData).members.length;
-  }
+  const previous = (prev?.data as GymData | undefined) ?? null;
 
   const { error } = await supabase.from("gym_workspace_state").upsert(
     {
@@ -178,24 +174,144 @@ export async function PUT(request: Request) {
     return Response.json({ error: error.message }, { status: 500 });
   }
 
-  const nextMembers = Array.isArray(incoming.members) ? incoming.members : [];
-  if (previousMemberCount > 0 && nextMembers.length > previousMemberCount) {
-    const newest = nextMembers[0];
-    if (newest?.fullName) {
-      void sendPushToUserOrGym(
-        { gymId: gym.id as string },
-        {
-          title: "New Member Registered!",
-          body: `${newest.fullName} (${newest.phone ?? ""}) joined — tap to send QR in Verification Center.`,
-          url: "/payments/verification",
-          tag: `new-member-${newest.id}`,
-        },
-      ).catch(() => undefined);
+  // Build background Web Push alerts for ALL workspace events and AWAIT them before returning
+  // (Vercel Serverless terminates unawaited promises immediately after Response.json).
+  let pushSent = 0;
+  if (previous) {
+    const notifications: Array<{ title: string; body: string; url: string; tag: string; requireInteraction?: boolean }> = [];
+    const formatRupees = (paise?: number) =>
+      typeof paise === "number" ? `₹${Math.round(paise / 100).toLocaleString("en-IN")}` : "";
+
+    const prevMemberIds = new Set((previous.members ?? []).map((m) => m.id));
+    const prevMembersById = new Map((previous.members ?? []).map((m) => [m.id, m]));
+    const nextMembersById = new Map((incoming.members ?? []).map((m) => [m.id, m]));
+    const plansById = new Map((incoming.plans ?? []).map((p) => [p.id, p]));
+
+    // 1. New member registrations
+    const newMembers = (incoming.members ?? []).filter((m) => !prevMemberIds.has(m.id));
+    const newMemberIds = new Set(newMembers.map((m) => m.id));
+    for (const member of newMembers.slice(0, 3)) {
+      const inv = (incoming.invoices ?? []).find((i) => i.memberId === member.id);
+      const plan = inv ? plansById.get(inv.planId) : undefined;
+      notifications.push({
+        title: "New Member Registered!",
+        body: `${member.fullName}${plan ? ` · ${plan.name}` : ""}${inv ? ` (${formatRupees(inv.amountPaise)})` : ""} — tap to review in Verification Center.`,
+        url: "/payments/verification",
+        tag: `new-member-${member.id}`,
+        requireInteraction: true,
+      });
+    }
+
+    // 2. Renewal invoices created for existing members
+    const prevInvoiceIds = new Set((previous.invoices ?? []).map((i) => i.id));
+    const newRenewals = (incoming.invoices ?? []).filter(
+      (inv) => !prevInvoiceIds.has(inv.id) && !newMemberIds.has(inv.memberId),
+    );
+    for (const inv of newRenewals.slice(0, 3)) {
+      const member = nextMembersById.get(inv.memberId);
+      const plan = plansById.get(inv.planId);
+      notifications.push({
+        title: "Renewal Invoice Created",
+        body: `${member?.fullName ?? "Member"} · ${plan?.name ?? "Plan"} (${formatRupees(inv.amountPaise)}) — ${inv.invoiceNumber}.`,
+        url: "/renewals",
+        tag: `renewal-${inv.id}`,
+      });
+    }
+
+    // 3. New payment submissions (UTR / screenshot)
+    const prevSubIds = new Set((previous.paymentSubmissions ?? []).map((s) => s.id));
+    const prevSubsById = new Map((previous.paymentSubmissions ?? []).map((s) => [s.id, s]));
+    const newSubs = (incoming.paymentSubmissions ?? []).filter((s) => !prevSubIds.has(s.id));
+    for (const sub of newSubs.slice(0, 3)) {
+      const member = nextMembersById.get(sub.memberId);
+      notifications.push({
+        title: "New Payment Submitted",
+        body: `${member?.fullName ?? "Member"} submitted ${formatRupees(sub.paidAmountPaise)} · UTR: ${sub.utr}. Tap to verify.`,
+        url: "/payments/verification",
+        tag: `pay-sub-${sub.id}`,
+        requireInteraction: true,
+      });
+    }
+
+    // 4. Payment approvals (new verified payments)
+    const prevPaymentIds = new Set((previous.payments ?? []).map((p) => p.id));
+    const newPayments = (incoming.payments ?? []).filter((p) => !prevPaymentIds.has(p.id));
+    const paidMemberIds = new Set(newPayments.map((p) => p.memberId));
+    for (const payment of newPayments.slice(0, 3)) {
+      const member = nextMembersById.get(payment.memberId);
+      notifications.push({
+        title: "Payment Verified & Approved",
+        body: `${member?.fullName ?? "Member"} · ${formatRupees(payment.amountPaise)} (${payment.method === "CASH" ? "Cash" : "UPI"}) · ${payment.receiptNumber}.`,
+        url: "/payments",
+        tag: `pay-ok-${payment.id}`,
+      });
+    }
+
+    // 5. Payment rejections
+    const rejectedSubs = (incoming.paymentSubmissions ?? []).filter((sub) => {
+      const before = prevSubsById.get(sub.id);
+      return before && before.status !== "REJECTED" && sub.status === "REJECTED";
+    });
+    for (const sub of rejectedSubs.slice(0, 3)) {
+      const member = nextMembersById.get(sub.memberId);
+      notifications.push({
+        title: "Payment Rejected",
+        body: `${member?.fullName ?? "Member"} (${formatRupees(sub.paidAmountPaise)})${sub.rejectionReason ? ` · ${sub.rejectionReason}` : ""}.`,
+        url: "/payments/verification",
+        tag: `pay-rej-${sub.id}`,
+      });
+    }
+
+    // 6. Member check-ins
+    const prevAttendanceIds = new Set((previous.attendance ?? []).map((a) => a.id));
+    const newCheckIns = (incoming.attendance ?? []).filter((a) => !prevAttendanceIds.has(a.id));
+    for (const record of newCheckIns.slice(0, 3)) {
+      const member = nextMembersById.get(record.memberId);
+      notifications.push({
+        title: "Member Checked In",
+        body: `${member?.fullName ?? "Member"} checked in at the front desk.`,
+        url: "/attendance",
+        tag: `checkin-${record.id}`,
+      });
+    }
+
+    // 7. Manual member status updates (only when not already covered by registration/renewal/payment)
+    const renewedMemberIds = new Set(newRenewals.map((i) => i.memberId));
+    for (const member of incoming.members ?? []) {
+      const before = prevMembersById.get(member.id);
+      if (
+        before &&
+        before.status !== member.status &&
+        !paidMemberIds.has(member.id) &&
+        !renewedMemberIds.has(member.id)
+      ) {
+        const label = member.status.toLowerCase().replaceAll("_", " ");
+        notifications.push({
+          title: "Member Status Updated",
+          body: `${member.fullName} is now ${label}.`,
+          url: "/members",
+          tag: `status-${member.id}-${member.status}`,
+        });
+        if (notifications.length >= 8) break;
+      }
+    }
+
+    if (notifications.length > 0) {
+      const results = await Promise.all(
+        notifications.map((note) =>
+          sendPushToUserOrGym({ gymId: gym.id as string }, note).catch(() => ({
+            sent: 0,
+            failed: 1,
+            removed: 0,
+          })),
+        ),
+      );
+      pushSent = results.reduce((sum, r) => sum + r.sent, 0);
     }
   }
 
   return Response.json(
-    { ok: true, gymId: gym.id },
+    { ok: true, gymId: gym.id, pushSent },
     { headers: { "Cache-Control": "no-store" } },
   );
 }
