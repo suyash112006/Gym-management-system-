@@ -1,13 +1,13 @@
 "use client";
 
-import { FormEvent, useMemo, useState } from "react";
-import { AlertTriangle, CalendarClock, CheckCircle2, RefreshCw, Search, Send, Users } from "lucide-react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
+import { AlertTriangle, CalendarClock, CheckCircle2, Mail, Phone, RefreshCw, Search, Send, Users } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { StyledSelect } from "@/components/ui/styled-select";
 import type { Membership } from "@/lib/types";
-import { cn, formatCurrency, formatDate, memberStatusTone } from "@/lib/utils";
+import { cn, formatCurrency, formatDate, memberStatusTone, membershipEndDate } from "@/lib/utils";
 import { useLocalToday } from "@/lib/client-hooks";
 
 type FilterKey = "ALL" | "EXPIRING_SOON" | "EXPIRED" | "ACTIVE";
@@ -192,6 +192,8 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
   const { data, renewMember } = useGymStore();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [startDate, setStartDate] = useState("");
   const [sentResult, setSentResult] = useState<{
     message: string;
     waFallbackUrl: string;
@@ -201,11 +203,26 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
     apiError?: string;
   } | null>(null);
   const today = useLocalToday();
+
+  const currentPlan = membership ? data.plans.find((item) => item.id === membership.planId) : undefined;
+  const activePlans = useMemo(() => data.plans.filter((plan) => plan.active), [data.plans]);
+
+  useEffect(() => {
+    if (!membership) return;
+    setSelectedPlanId(membership.planId || activePlans[0]?.id || "");
+    const defaultStart = membership.endDate && today && membership.endDate >= today ? membership.endDate : (today || membership.endDate);
+    setStartDate(defaultStart);
+    setError("");
+    setSentResult(null);
+  }, [membership, activePlans, today]);
+
   if (!membership) return null;
 
   const currentMembership = membership;
   const member = data.members.find((item) => item.id === currentMembership.memberId);
-  const currentPlan = data.plans.find((item) => item.id === currentMembership.planId);
+  const chosenPlan = activePlans.find((plan) => plan.id === selectedPlanId) ?? currentPlan;
+  const effectiveStartDate = startDate || currentMembership.endDate || today;
+  const newEndDate = chosenPlan && effectiveStartDate ? membershipEndDate(effectiveStartDate, chosenPlan.durationDays) : "";
 
   function closeAll() {
     setError("");
@@ -219,17 +236,17 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
     setError("");
     setBusy(true);
     const form = new FormData(event.currentTarget);
-    const planId = String(form.get("planId"));
-    const startDate = String(form.get("startDate"));
-    const chosenPlan = data.plans.find((plan) => plan.id === planId) ?? currentPlan;
+    const planId = selectedPlanId || String(form.get("planId"));
+    const nextStartDate = effectiveStartDate || String(form.get("startDate"));
+    const chosenPlanForSubmit = data.plans.find((plan) => plan.id === planId) ?? currentPlan;
 
     try {
-      renewMember({ memberId: currentMembership.memberId, planId, startDate });
+      renewMember({ memberId: currentMembership.memberId, planId, startDate: nextStartDate });
 
-      const planLabel = chosenPlan?.name ?? "Membership";
-      const amountText = chosenPlan ? formatCurrency(chosenPlan.pricePaise) : "₹1,500";
+      const planLabel = chosenPlanForSubmit?.name ?? "Membership";
+      const amountText = chosenPlanForSubmit ? formatCurrency(chosenPlanForSubmit.pricePaise) : "₹1,500";
       const expiryText = formatDate(currentMembership.endDate);
-      const startText = formatDate(startDate);
+      const startText = formatDate(nextStartDate);
       const messageText = `Hi ${member?.fullName ?? "Member"}, your ${planLabel} plan at ${data.gym.name} expires on ${expiryText}. Renewal amount: ${amountText} (new term starts ${startText}). Scan the attached UPI QR code to pay and share your UTR to activate!`;
       const waDigits = (member?.phone ?? "").replace(/\D/g, "");
       const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText)}`;
@@ -352,18 +369,96 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
           </div>
         </div>
       ) : (
-        <form onSubmit={(e) => void submit(e)}>
+        <form onSubmit={(e) => void submit(e)} style={{ display: "grid", gap: 14 }}>
+          {/* Complete member & current membership info summary */}
+          <div className="overflow-hidden rounded-xl border border-[#2A3036] bg-[#1C2228]/70">
+            <div className="flex items-center justify-between gap-3 border-b border-[#2A3036] px-4 py-3">
+              <div className="flex min-w-0 items-center gap-3">
+                <Avatar name={member?.fullName ?? "Member"} color={member?.avatarColor} />
+                <div className="min-w-0">
+                  <strong className="block truncate text-[14px] font-bold text-[#F5F7F2]">
+                    {member?.fullName ?? "Member"}
+                  </strong>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11.5px] text-[#A1A8AE]">
+                    <span className="inline-flex items-center gap-1 tabular-nums">
+                      <Phone size={11} /> {member?.phone ?? "—"}
+                    </span>
+                    {member?.email ? (
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <Mail size={11} /> {member.email}
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
+              </div>
+              <StatusBadge status={currentMembership.status} tone={memberStatusTone(currentMembership.status)} />
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 px-4 py-3 text-[12px] sm:grid-cols-3">
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  Current plan
+                </span>
+                <strong className="mt-0.5 block font-semibold text-[#F5F7F2]">
+                  {currentPlan?.name ?? "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  Joined date
+                </span>
+                <strong className="mt-0.5 block font-semibold text-[#F5F7F2]">
+                  {member?.joinedAt ? formatDate(member.joinedAt) : "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  Current start
+                </span>
+                <strong className="mt-0.5 block font-semibold text-[#F5F7F2]">
+                  {formatDate(currentMembership.startDate)}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  Current expiry
+                </span>
+                <strong className="mt-0.5 block font-semibold text-[#F59E0B]">
+                  {formatDate(currentMembership.endDate)}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  New expiry
+                </span>
+                <strong className="mt-0.5 block font-semibold text-[#22C55E]">
+                  {newEndDate ? formatDate(newEndDate) : "—"}
+                </strong>
+              </div>
+              <div>
+                <span className="block text-[10.5px] font-semibold uppercase tracking-[0.06em] text-[#737B83]">
+                  Renewal amount
+                </span>
+                <strong className="mt-0.5 block text-[13.5px] font-extrabold text-[#C6F135] tabular-nums">
+                  {chosenPlan ? formatCurrency(chosenPlan.pricePaise) : "—"}
+                </strong>
+              </div>
+            </div>
+          </div>
+
           <div className="notice notice-amber">
             <CalendarClock size={16} /> Creates a pending invoice and sends the renewal text with your UPI QR photo straight to the member on WhatsApp.
           </div>
-          <div className="form-grid" style={{ marginTop: 15 }}>
+
+          <div className="form-grid">
             <div className="field">
               <label htmlFor="renew-plan">Renewal plan</label>
               <StyledSelect
                 id="renew-plan"
                 name="planId"
-                defaultValue={currentPlan?.id}
-                options={data.plans.filter((plan) => plan.active).map((plan) => ({
+                value={selectedPlanId}
+                onValueChange={setSelectedPlanId}
+                options={activePlans.map((plan) => ({
                   value: plan.id,
                   label: `${plan.name} - ${formatCurrency(plan.pricePaise)}`,
                 }))}
@@ -371,11 +466,21 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             </div>
             <div className="field">
               <label htmlFor="renew-start">New term starts</label>
-              <input id="renew-start" className="input" name="startDate" type="date" defaultValue={currentMembership.endDate} min={today} required />
+              <input
+                id="renew-start"
+                className="input"
+                name="startDate"
+                type="date"
+                value={effectiveStartDate}
+                onChange={(e) => setStartDate(e.target.value)}
+                min={today}
+                required
+              />
             </div>
           </div>
-          {error ? <p className="notice notice-danger" style={{ marginTop: 14 }}>{error}</p> : null}
-          <div className="form-actions">
+
+          {error ? <p className="notice notice-danger">{error}</p> : null}
+          <div className="form-actions" style={{ marginTop: 4 }}>
             <Button type="button" variant="ghost" onClick={closeAll}>Cancel</Button>
             <Button type="submit" loading={busy}><Send size={15} /> Create &amp; send on WhatsApp</Button>
           </div>
