@@ -284,6 +284,11 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
         : displayMessage;
       const finalWaUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(fallbackBody)}`;
 
+      // Open the member's WhatsApp chat directly in one click.
+      if (member?.phone) {
+        window.open(finalWaUrl, "_blank", "noopener,noreferrer");
+      }
+
       setSentResult({
         message: displayMessage,
         waFallbackUrl: finalWaUrl,
