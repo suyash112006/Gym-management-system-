@@ -706,11 +706,11 @@ export function OverviewPage() {
 
           <article className="card card-pad bento-card">
             <SectionHeading
-              title="Automation &amp; activity"
+              title="Recent activity"
               description="Recent messages, check-ins, and updates."
               action={
-                <Link href="/automation" className="table-action">
-                  Configure <ArrowUpRight size={13} />
+                <Link href="/renewals" className="table-action">
+                  Renewals <ArrowUpRight size={13} />
                 </Link>
               }
             />

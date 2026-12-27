@@ -19,7 +19,8 @@ import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, SectionHeading, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { StyledSelect } from "@/components/ui/styled-select";
-import type { Member, MemberStatus } from "@/lib/types";
+import { SendWhatsAppModal } from "@/components/members/send-whatsapp-modal";
+import type { Member, MemberStatus, Membership, Plan } from "@/lib/types";
 import { cn, formatCurrency, formatDate, memberStatusTone, statusLabel } from "@/lib/utils";
 import { useLocalToday } from "@/lib/client-hooks";
 
@@ -41,6 +42,7 @@ export function MembersPage() {
   const [planId, setPlanId] = useState("ALL");
   const [addOpen, setAddOpen] = useState(false);
   const [selected, setSelected] = useState<Member | null>(null);
+  const [sendTarget, setSendTarget] = useState<{ member: Member; membership?: Membership; plan?: Plan } | null>(null);
 
   const stats = useMemo(() => {
     const total = data.members.length;
@@ -223,16 +225,15 @@ export function MembersPage() {
                           >
                             <Phone size={14} />
                           </a>
-                          <a
-                            href={`https://wa.me/${member.phone.replace(/\D/g, "")}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
+                          <button
+                            type="button"
                             className="row-icon-btn row-icon-btn-whatsapp"
-                            title={`WhatsApp ${member.fullName}`}
-                            aria-label={`WhatsApp ${member.fullName}`}
+                            title={`Send WhatsApp to ${member.fullName}`}
+                            aria-label={`Send WhatsApp to ${member.fullName}`}
+                            onClick={() => setSendTarget({ member, membership, plan })}
                           >
                             <Send size={13} />
-                          </a>
+                          </button>
                           <button type="button" className="table-action" style={{ marginLeft: 4 }} onClick={() => setSelected(member)}>
                             View
                           </button>
@@ -273,15 +274,14 @@ export function MembersPage() {
                       >
                         <Phone size={14} />
                       </a>
-                      <a
-                        href={`https://wa.me/${member.phone.replace(/\D/g, "")}`}
-                        target="_blank"
-                        rel="noopener noreferrer"
+                      <button
+                        type="button"
                         className="row-icon-btn row-icon-btn-whatsapp"
-                        aria-label={`WhatsApp ${member.fullName}`}
+                        aria-label={`Send WhatsApp to ${member.fullName}`}
+                        onClick={() => setSendTarget({ member, membership, plan })}
                       >
                         <Send size={13} />
-                      </a>
+                      </button>
                       <Button size="sm" variant="outline" onClick={() => setSelected(member)}>
                         View
                       </Button>
@@ -314,6 +314,14 @@ export function MembersPage() {
 
       <MemberForm open={addOpen} onClose={() => setAddOpen(false)} onSubmit={onCreate} />
       <MemberDetails member={selected} onClose={() => setSelected(null)} />
+      <SendWhatsAppModal
+        open={Boolean(sendTarget)}
+        onClose={() => setSendTarget(null)}
+        member={sendTarget?.member ?? null}
+        membership={sendTarget?.membership}
+        plan={sendTarget?.plan}
+        gymName={data.gym.name}
+      />
     </div>
   );
 }

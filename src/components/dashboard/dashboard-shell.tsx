@@ -42,7 +42,6 @@ const primaryNav = [
 ];
 
 const secondaryNav = [
-  { href: "/automation", label: "WhatsApp Automation", icon: Bell },
   { href: "/reports", label: "Reports & Analytics", icon: BarChart3 },
   { href: "/settings", label: "Settings", icon: Settings },
 ];
