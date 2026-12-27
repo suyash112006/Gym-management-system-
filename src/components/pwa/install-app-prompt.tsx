@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bell, Download, RefreshCw, Share, X } from "lucide-react";
+import { Bell, BellOff, CheckCircle2, Download, RefreshCw, Share, ShieldCheck, Sparkles, X } from "lucide-react";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -286,6 +286,19 @@ export function InstallAppPrompt() {
     }
   }
 
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (updateAvailable && !updating) {
+        setUpdateAvailable(false);
+      } else if (notifPromptState !== "hidden" && !enablingNotif) {
+        setNotifPromptState("hidden");
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [updateAvailable, updating, notifPromptState, enablingNotif]);
+
   return (
     <>
       {!updateAvailable && notifPromptState !== "hidden" ? (
@@ -293,132 +306,117 @@ export function InstallAppPrompt() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="plexus-notif-title"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 115,
-            background: "rgba(0, 0, 0, 0.7)",
-            backdropFilter: "blur(6px)",
-            display: "grid",
-            placeItems: "center",
-            padding: 20,
-          }}
+          className="fixed inset-0 z-[115] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm sm:p-6"
         >
-          <div
-            style={{
-              width: "min(100%, 380px)",
-              borderRadius: 20,
-              background: "#14181C",
-              border: "1px solid #2A3036",
-              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.6)",
-              padding: 24,
-              display: "grid",
-              gap: 16,
-              textAlign: "center",
-              color: "#F5F7F2",
-            }}
-          >
-            <div
-              style={{
-                width: 56,
-                height: 56,
-                margin: "0 auto",
-                borderRadius: 16,
-                background: notifPromptState === "denied" ? "rgba(239, 68, 68, 0.14)" : "rgba(198, 241, 53, 0.14)",
-                border: `1.5px solid ${notifPromptState === "denied" ? "#EF4444" : "#C6F135"}`,
-                color: notifPromptState === "denied" ? "#EF4444" : "#C6F135",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <Bell size={24} />
-            </div>
-
-            <div>
-              <h2
-                id="plexus-notif-title"
-                style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em" }}
-              >
-                {notifPromptState === "denied" ? "Notifications Blocked" : "Allow Notifications"}
-              </h2>
-              <p
-                style={{
-                  margin: "8px 0 0",
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                  color: "#A1A8AE",
-                }}
-              >
-                {notifPromptState === "denied"
-                  ? "Notifications are blocked in your browser or app settings. Enable them in Site Settings to receive alerts for new members, payments, and 3-day expiries."
-                  : "Get instant mobile alerts for new member registrations, payment screenshots, 3-day expiry reminders, and expiry day alerts."}
-              </p>
-            </div>
-
-            {notifError ? (
-              <p style={{ margin: 0, fontSize: 12, color: "#EF4444" }}>{notifError}</p>
-            ) : null}
-
-            {notifPromptState === "denied" ? (
+          <div className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-[#2A3036] bg-[#14181C] text-[#F5F7F2] shadow-[0_28px_80px_rgba(0,0,0,0.68)]">
+            <div className="flex items-start justify-between gap-4 border-b border-[#2A3036] px-6 py-5">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div
+                  className={`grid size-11 shrink-0 place-items-center rounded-xl border ${
+                    notifPromptState === "denied"
+                      ? "border-[#EF4444]/40 bg-[#EF4444]/12 text-[#EF4444]"
+                      : "border-[#C6F135]/40 bg-[#C6F135]/12 text-[#C6F135]"
+                  }`}
+                >
+                  {notifPromptState === "denied" ? <BellOff size={20} /> : <Bell size={20} />}
+                </div>
+                <div className="min-w-0">
+                  <span
+                    className={`inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] ${
+                      notifPromptState === "denied" ? "text-[#EF4444]" : "text-[#C6F135]"
+                    }`}
+                  >
+                    <span
+                      className={`size-1.5 rounded-full ${
+                        notifPromptState === "denied" ? "bg-[#EF4444]" : "bg-[#C6F135]"
+                      }`}
+                    />
+                    {notifPromptState === "denied" ? "Action required" : "Real-time alerts"}
+                  </span>
+                  <h2
+                    id="plexus-notif-title"
+                    className="mt-0.5 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F5F7F2]"
+                  >
+                    {notifPromptState === "denied" ? "Notifications are blocked" : "Enable push notifications"}
+                  </h2>
+                </div>
+              </div>
               <button
                 type="button"
+                disabled={enablingNotif}
                 onClick={() => setNotifPromptState("hidden")}
-                style={{
-                  height: 42,
-                  borderRadius: 11,
-                  border: "none",
-                  background: "#C6F135",
-                  color: "#0B0D0F",
-                  fontWeight: 700,
-                  fontSize: 13,
-                  cursor: "pointer",
-                }}
+                aria-label="Close dialog"
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-transparent text-[#A1A8AE] transition hover:border-[#2A3036] hover:bg-[#1C2228] hover:text-[#F5F7F2] disabled:opacity-50"
               >
-                Got it
+                <X size={16} />
               </button>
-            ) : (
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+            </div>
+
+            <div className="px-6 py-5">
+              <p className="text-[13.5px] leading-relaxed text-[#A1A8AE]">
+                {notifPromptState === "denied"
+                  ? "Notifications are currently disabled in your browser or app settings. Re-enable them in Site Settings to receive alerts even when Plexus is closed."
+                  : "Receive instant alerts on this device even when the app is closed so you never miss a registration, payment, or renewal."}
+              </p>
+
+              {notifPromptState === "ask" ? (
+                <div className="mt-4 grid gap-2 rounded-xl border border-[#2A3036] bg-[#1C2228]/70 p-3.5 text-[12.5px] text-[#F5F7F2]">
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 size={14} className="shrink-0 text-[#C6F135]" />
+                    <span>New member registrations &amp; renewals</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 size={14} className="shrink-0 text-[#C6F135]" />
+                    <span>Payment submissions, approvals &amp; rejections</span>
+                  </div>
+                  <div className="flex items-center gap-2.5">
+                    <CheckCircle2 size={14} className="shrink-0 text-[#C6F135]" />
+                    <span>3-day expiry reminders &amp; expiry day alerts</span>
+                  </div>
+                </div>
+              ) : null}
+
+              {notifError ? (
+                <p
+                  role="alert"
+                  className="mt-4 rounded-xl border border-[#EF4444]/30 bg-[#EF4444]/10 px-3.5 py-2.5 text-[12px] font-medium text-[#EF4444]"
+                >
+                  {notifError}
+                </p>
+              ) : null}
+            </div>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-[#2A3036] bg-[#0B0D0F]/45 px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
+              {notifPromptState === "denied" ? (
                 <button
                   type="button"
-                  disabled={enablingNotif}
                   onClick={() => setNotifPromptState("hidden")}
-                  style={{
-                    height: 42,
-                    borderRadius: 11,
-                    border: "1px solid #2A3036",
-                    background: "#1C2228",
-                    color: "#F5F7F2",
-                    fontWeight: 600,
-                    fontSize: 13,
-                    cursor: "pointer",
-                  }}
+                  className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-xl bg-[#C6F135] px-5 text-[13px] font-bold text-[#0B0D0F] transition hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F135] sm:w-auto"
                 >
-                  Not now
+                  Got it
                 </button>
-                <button
-                  type="button"
-                  disabled={enablingNotif}
-                  onClick={() => void enableNotificationsNow()}
-                  style={{
-                    height: 42,
-                    borderRadius: 11,
-                    border: "none",
-                    background: "#C6F135",
-                    color: "#0B0D0F",
-                    fontWeight: 700,
-                    fontSize: 13,
-                    cursor: "pointer",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    gap: 6,
-                  }}
-                >
-                  <Bell size={14} />
-                  {enablingNotif ? "Enabling…" : "Allow"}
-                </button>
-              </div>
-            )}
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    disabled={enablingNotif}
+                    onClick={() => setNotifPromptState("hidden")}
+                    className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-xl border border-[#2A3036] bg-[#1C2228] px-4 text-[13px] font-semibold text-[#F5F7F2] transition hover:border-[#3A434D] hover:bg-[#242B32] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3A434D] disabled:opacity-50 sm:w-auto"
+                  >
+                    Not now
+                  </button>
+                  <button
+                    type="button"
+                    disabled={enablingNotif}
+                    onClick={() => void enableNotificationsNow()}
+                    className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C6F135] px-5 text-[13px] font-bold text-[#0B0D0F] transition hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F135] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
+                  >
+                    <Bell size={14} />
+                    {enablingNotif ? "Enabling…" : "Allow notifications"}
+                  </button>
+                </>
+              )}
+            </div>
           </div>
         </div>
       ) : null}
@@ -428,82 +426,59 @@ export function InstallAppPrompt() {
           role="dialog"
           aria-modal="true"
           aria-labelledby="plexus-update-title"
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 120,
-            background: "rgba(0, 0, 0, 0.72)",
-            backdropFilter: "blur(6px)",
-            display: "grid",
-            placeItems: "center",
-            padding: 20,
-          }}
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm sm:p-6"
         >
-          <div
-            style={{
-              width: "min(100%, 380px)",
-              borderRadius: 20,
-              background: "#14181C",
-              border: "1px solid #2A3036",
-              boxShadow: "0 24px 60px rgba(0, 0, 0, 0.6)",
-              padding: 24,
-              display: "grid",
-              gap: 16,
-              textAlign: "center",
-              color: "#F5F7F2",
-            }}
-          >
-            <div
-              style={{
-                width: 56,
-                height: 56,
-                margin: "0 auto",
-                borderRadius: 16,
-                background: "rgba(198, 241, 53, 0.14)",
-                border: "1.5px solid #C6F135",
-                color: "#C6F135",
-                display: "grid",
-                placeItems: "center",
-              }}
-            >
-              <RefreshCw size={24} className={updating ? "animate-spin" : ""} />
-            </div>
-
-            <div>
-              <h2
-                id="plexus-update-title"
-                style={{ margin: 0, fontSize: 18, fontWeight: 800, letterSpacing: "-0.02em" }}
-              >
-                Update Available
-              </h2>
-              <p
-                style={{
-                  margin: "8px 0 0",
-                  fontSize: 13,
-                  lineHeight: 1.5,
-                  color: "#A1A8AE",
-                }}
-              >
-                A newer version of <strong style={{ color: "#F5F7F2" }}>Plexus Fitness OS</strong> is ready.
-                Tap Update now to refresh your app with the latest features and fixes.
-              </p>
-            </div>
-
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+          <div className="w-full max-w-[440px] overflow-hidden rounded-2xl border border-[#2A3036] bg-[#14181C] text-[#F5F7F2] shadow-[0_28px_80px_rgba(0,0,0,0.68)]">
+            <div className="flex items-start justify-between gap-4 border-b border-[#2A3036] px-6 py-5">
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="grid size-11 shrink-0 place-items-center rounded-xl border border-[#C6F135]/40 bg-[#C6F135]/12 text-[#C6F135]">
+                  <RefreshCw size={20} className={updating ? "animate-spin" : ""} />
+                </div>
+                <div className="min-w-0">
+                  <span className="inline-flex items-center gap-1.5 text-[10.5px] font-bold uppercase tracking-[0.1em] text-[#C6F135]">
+                    <Sparkles size={11} /> New release ready
+                  </span>
+                  <h2
+                    id="plexus-update-title"
+                    className="mt-0.5 text-[17px] font-extrabold leading-tight tracking-[-0.02em] text-[#F5F7F2]"
+                  >
+                    Update Available
+                  </h2>
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={updating}
                 onClick={() => setUpdateAvailable(false)}
-                style={{
-                  height: 42,
-                  borderRadius: 11,
-                  border: "1px solid #2A3036",
-                  background: "#1C2228",
-                  color: "#F5F7F2",
-                  fontWeight: 600,
-                  fontSize: 13,
-                  cursor: "pointer",
-                }}
+                aria-label="Close update dialog"
+                className="grid size-8 shrink-0 cursor-pointer place-items-center rounded-lg border border-transparent text-[#A1A8AE] transition hover:border-[#2A3036] hover:bg-[#1C2228] hover:text-[#F5F7F2] disabled:opacity-50"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="px-6 py-5">
+              <p className="text-[13.5px] leading-relaxed text-[#A1A8AE]">
+                A newer version of <strong className="font-semibold text-[#F5F7F2]">Plexus Fitness OS</strong> is ready to install. Refresh now to load the latest features, performance improvements, and bug fixes.
+              </p>
+
+              <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-[#2A3036] bg-[#1C2228]/70 px-4 py-3 text-[12px]">
+                <span className="inline-flex items-center gap-2 font-medium text-[#F5F7F2]">
+                  <ShieldCheck size={15} className="shrink-0 text-[#22C55E]" />
+                  Safe instant refresh
+                </span>
+                <span className="rounded-full border border-[#2A3036] bg-[#14181C] px-2.5 py-0.5 font-mono text-[10.5px] text-[#A1A8AE]">
+                  {pendingVersion ? `v${pendingVersion.slice(0, 7)}` : "Latest build"}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-col-reverse gap-2.5 border-t border-[#2A3036] bg-[#0B0D0F]/45 px-6 py-4 sm:flex-row sm:items-center sm:justify-end">
+              <button
+                type="button"
+                disabled={updating}
+                onClick={() => setUpdateAvailable(false)}
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center rounded-xl border border-[#2A3036] bg-[#1C2228] px-4 text-[13px] font-semibold text-[#F5F7F2] transition hover:border-[#3A434D] hover:bg-[#242B32] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#3A434D] disabled:opacity-50 sm:w-auto"
               >
                 Later
               </button>
@@ -511,20 +486,7 @@ export function InstallAppPrompt() {
                 type="button"
                 disabled={updating}
                 onClick={() => void applyUpdate()}
-                style={{
-                  height: 42,
-                  borderRadius: 11,
-                  border: "none",
-                  background: "#C6F135",
-                  color: "#0B0D0F",
-                  fontWeight: 700,
-                  fontSize: 13,
-                  cursor: "pointer",
-                  display: "inline-flex",
-                  alignItems: "center",
-                  justifyContent: "center",
-                  gap: 6,
-                }}
+                className="inline-flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-xl bg-[#C6F135] px-5 text-[13px] font-bold text-[#0B0D0F] transition hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F135] disabled:cursor-not-allowed disabled:opacity-60 sm:w-auto"
               >
                 <RefreshCw size={14} className={updating ? "animate-spin" : ""} />
                 {updating ? "Updating…" : "Update now"}
@@ -538,45 +500,19 @@ export function InstallAppPrompt() {
         <aside
           role="status"
           aria-label="Install Plexus Fitness OS"
-          style={{
-            position: "fixed",
-            right: 16,
-            bottom: 16,
-            zIndex: 60,
-            display: "flex",
-            alignItems: "center",
-            gap: 10,
-            maxWidth: "min(360px, calc(100vw - 32px))",
-            padding: "10px 12px",
-            borderRadius: 14,
-            background: "#14181C",
-            border: "1px solid #2A3036",
-            boxShadow: "0 16px 40px rgba(0,0,0,0.45)",
-            color: "#F5F7F2",
-          }}
+          className="fixed right-4 bottom-4 z-[60] flex max-w-[min(380px,calc(100vw-32px))] items-center gap-3 rounded-2xl border border-[#2A3036] bg-[#14181C] px-3.5 py-3 text-[#F5F7F2] shadow-[0_18px_46px_rgba(0,0,0,0.52)]"
         >
-          <div
-            style={{
-              width: 36,
-              height: 36,
-              borderRadius: 10,
-              background: "#C6F135",
-              color: "#0B0D0F",
-              display: "grid",
-              placeItems: "center",
-              flexShrink: 0,
-            }}
-          >
+          <div className="grid size-10 shrink-0 place-items-center rounded-xl bg-[#C6F135] text-[#0B0D0F]">
             {showIosTip && !deferredPrompt ? <Share size={18} /> : <Download size={18} />}
           </div>
 
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <strong style={{ display: "block", fontSize: 12.5, lineHeight: 1.25 }}>
+          <div className="min-w-0 flex-1">
+            <strong className="block text-[13px] font-bold leading-tight text-[#F5F7F2]">
               Install Plexus App
             </strong>
-            <span style={{ display: "block", fontSize: 11, color: "#A1A8AE", marginTop: 2 }}>
+            <span className="mt-0.5 block text-[11.5px] leading-snug text-[#A1A8AE]">
               {deferredPrompt
-                ? "Add to your home screen or desktop for instant access."
+                ? "Add to your desktop or home screen for instant access."
                 : "Tap Share → Add to Home Screen."}
             </span>
           </div>
@@ -586,17 +522,7 @@ export function InstallAppPrompt() {
               type="button"
               onClick={() => void install()}
               disabled={installing}
-              style={{
-                border: "none",
-                borderRadius: 9,
-                background: "#C6F135",
-                color: "#0B0D0F",
-                fontWeight: 700,
-                fontSize: 12,
-                padding: "7px 12px",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
+              className="shrink-0 cursor-pointer whitespace-nowrap rounded-xl bg-[#C6F135] px-3.5 py-2 text-[12px] font-bold text-[#0B0D0F] transition hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F135] disabled:opacity-60"
             >
               {installing ? "Installing…" : "Install"}
             </button>
@@ -606,15 +532,7 @@ export function InstallAppPrompt() {
             type="button"
             onClick={dismissInstall}
             aria-label="Dismiss install prompt"
-            style={{
-              border: "none",
-              background: "transparent",
-              color: "#A1A8AE",
-              cursor: "pointer",
-              padding: 4,
-              display: "grid",
-              placeItems: "center",
-            }}
+            className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-lg text-[#A1A8AE] transition hover:bg-[#1C2228] hover:text-[#F5F7F2]"
           >
             <X size={15} />
           </button>
