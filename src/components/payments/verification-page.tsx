@@ -172,7 +172,7 @@ export function VerificationPage() {
       </div>
 
       {pendingRegistrations.length > 0 ? (
-        <section className="card card-pad bento-enter bento-delay-2" style={{ display: "grid", gap: 14 }}>
+        <section className="card card-pad bento-enter bento-delay-2" style={{ display: "grid", gap: 12 }}>
           <SectionHeading
             title="New registrations awaiting QR & payment"
             description="Review newly registered members and send their UPI QR payment link directly on WhatsApp."
@@ -191,43 +191,51 @@ export function VerificationPage() {
                   ? formatCurrency(plan.pricePaise)
                   : "—";
               return (
-                <div
+                <article
                   key={member.id}
                   style={{
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: 12,
-                    flexWrap: "wrap",
-                    padding: "12px 14px",
-                    borderRadius: 12,
+                    display: "grid",
+                    gap: 10,
+                    padding: "13px 14px",
+                    borderRadius: 14,
                     background: "var(--surface-well)",
                     border: "1px solid var(--border)",
                   }}
                 >
-                  <div className="table-person" style={{ minWidth: 200 }}>
-                    <Avatar name={member.fullName} color={member.avatarColor} />
-                    <div>
-                      <strong style={{ display: "block", fontSize: 13, color: "var(--ink)" }}>
-                        {member.fullName}
-                      </strong>
-                      <small style={{ color: "var(--ink-faint)", fontSize: 11.5 }}>
-                        {member.phone} · {plan?.name ?? "Plan"} · {amountText}
-                        {invoice ? ` · ${invoice.invoiceNumber}` : ""}
-                      </small>
+                  <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 10 }}>
+                    <div className="table-person" style={{ minWidth: 0, flex: 1 }}>
+                      <Avatar name={member.fullName} color={member.avatarColor} />
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 13.5, color: "var(--ink)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {member.fullName}
+                        </strong>
+                        <small style={{ color: "var(--ink-faint)", fontSize: 11.5 }}>
+                          {member.phone}
+                        </small>
+                      </div>
                     </div>
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                     <StatusBadge status="PENDING_PAYMENT" tone="warning" />
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap", paddingTop: 8, borderTop: "1px solid var(--border)" }}>
+                    <div style={{ fontSize: 12, color: "var(--ink-soft)" }}>
+                      <strong style={{ color: "var(--ink)" }}>{plan?.name ?? "Plan"}</strong> ·{" "}
+                      <strong style={{ color: "var(--accent, #C6F135)", fontVariantNumeric: "tabular-nums" }}>{amountText}</strong>
+                      {invoice ? (
+                        <span style={{ display: "block", fontSize: 10.5, color: "var(--ink-faint)", fontFamily: "ui-monospace, monospace", marginTop: 2 }}>
+                          {invoice.invoiceNumber}
+                        </span>
+                      ) : null}
+                    </div>
                     <Button
                       size="sm"
                       loading={sendingMemberId === member.id}
                       onClick={() => void sendRegistrationQr(entry)}
+                      style={{ whiteSpace: "nowrap", padding: "0 14px" }}
                     >
                       <QrCode size={13} /> Send QR on WhatsApp <Send size={12} />
                     </Button>
                   </div>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -235,9 +243,9 @@ export function VerificationPage() {
       ) : null}
 
       <section className="card bento-enter bento-delay-3" style={{ overflow: "hidden" }}>
-        <div className="filters" style={{ justifyContent: "space-between" }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", flex: 1 }}>
-            <div className="search-field" style={{ maxWidth: 280 }}>
+        <div className="filters" style={{ display: "grid", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", justifyContent: "space-between" }}>
+            <div className="search-field" style={{ flex: "1 1 220px", minWidth: 0 }}>
               <Search size={15} />
               <input
                 className="input"
@@ -247,39 +255,39 @@ export function VerificationPage() {
                 aria-label="Search payment submissions"
               />
             </div>
-            <div className="pill-tabs" role="tablist" aria-label="Verification status filter">
-              {([
-                ["ALL", "All"],
-                ["PENDING_VERIFICATION", "Pending"],
-                ["PAID", "Approved"],
-                ["REJECTED", "Rejected"],
-              ] as const).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={statusTab === key}
-                  onClick={() => setStatusTab(key)}
-                  className={cn("pill-tab", statusTab === key && "pill-tab-active")}
-                >
-                  {label}
-                </button>
-              ))}
+            <div style={{ width: 132, flexShrink: 0 }}>
+              <StyledSelect
+                value={dateFilter}
+                onValueChange={(v) => setDateFilter(v as DateFilter)}
+                ariaLabel="Filter by submission date"
+                align="end"
+                options={[
+                  { value: "ALL", label: "All dates" },
+                  { value: "TODAY", label: "Today" },
+                  { value: "7D", label: "Last 7 days" },
+                  { value: "30D", label: "Last 30 days" },
+                ]}
+              />
             </div>
           </div>
-          <div style={{ width: 138, flexShrink: 0 }}>
-            <StyledSelect
-              value={dateFilter}
-              onValueChange={(v) => setDateFilter(v as DateFilter)}
-              ariaLabel="Filter by submission date"
-              align="end"
-              options={[
-                { value: "ALL", label: "All dates" },
-                { value: "TODAY", label: "Today" },
-                { value: "7D", label: "Last 7 days" },
-                { value: "30D", label: "Last 30 days" },
-              ]}
-            />
+          <div className="pill-tabs" role="tablist" aria-label="Verification status filter" style={{ maxWidth: "100%", overflowX: "auto" }}>
+            {([
+              ["ALL", "All"],
+              ["PENDING_VERIFICATION", "Pending"],
+              ["PAID", "Approved"],
+              ["REJECTED", "Rejected"],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={statusTab === key}
+                onClick={() => setStatusTab(key)}
+                className={cn("pill-tab", statusTab === key && "pill-tab-active")}
+              >
+                {label}
+              </button>
+            ))}
           </div>
         </div>
 
