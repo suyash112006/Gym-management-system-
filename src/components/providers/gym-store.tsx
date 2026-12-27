@@ -1,22 +1,20 @@
 "use client";
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { demoData } from "@/lib/demo-data";
 import type {
   Activity,
+  AutomationSettings,
+  Gym,
   GymData,
   MemberRegistrationInput,
   MemberStatus,
-  PaymentSettings,
-  AutomationSettings,
-  Gym,
   OwnerProfile,
+  PaymentSettings,
   Plan,
   StaffMember,
 } from "@/lib/types";
 import { membershipEndDate } from "@/lib/utils";
-
-const STORAGE_KEY = "plexus-gym-demo-v1";
 
 function deepClone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
@@ -76,344 +74,470 @@ const GymStoreContext = createContext<StoreContextValue | null>(null);
 export function GymStoreProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<GymData>(() => deepClone(demoData));
   const [hydrated, setHydrated] = useState(false);
+  const [supabaseConnected, setSupabaseConnected] = useState(false);
+  const dirtyRef = useRef(false);
+  const saveTimerRef = useRef<number | null>(null);
 
-  useEffect(() => {
-    const hydration = window.setTimeout(() => {
-      const saved = window.localStorage.getItem(STORAGE_KEY);
-      if (saved) {
-        try {
-          setData(JSON.parse(saved) as GymData);
-        } catch {
-          window.localStorage.removeItem(STORAGE_KEY);
-        }
+  const loadFromSupabase = useCallback(async () => {
+    try {
+      const res = await fetch(`/api/workspace?t=${Date.now()}`, { cache: "no-store" });
+      if (!res.ok) return;
+      const json = (await res.json()) as { ok?: boolean; data?: GymData };
+      if (json.ok && json.data) {
+        setData(json.data);
+        setSupabaseConnected(true);
       }
+    } catch {
+      // Keep current in-memory state if offline.
+    } finally {
       setHydrated(true);
-    }, 0);
-    return () => window.clearTimeout(hydration);
+    }
   }, []);
 
+  // Load exclusively from Supabase on mount (no localStorage).
   useEffect(() => {
-    if (hydrated) {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    // Clean up any legacy localStorage demo key from older builds.
+    try {
+      window.localStorage.removeItem("plexus-gym-demo-v1");
+    } catch {
+      // ignore
     }
-  }, [data, hydrated]);
+    void loadFromSupabase();
+
+    // Auto-refresh live Supabase data whenever the user returns to the app/tab.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && !dirtyRef.current) {
+        void loadFromSupabase();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      document.removeEventListener("visibilitychange", onVisible);
+    };
+  }, [loadFromSupabase]);
+
+  const persistToSupabase = useCallback((next: GymData) => {
+    dirtyRef.current = true;
+    if (saveTimerRef.current !== null) {
+      window.clearTimeout(saveTimerRef.current);
+    }
+    saveTimerRef.current = window.setTimeout(() => {
+      void fetch("/api/workspace", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ slug: next.gym.slug, data: next }),
+      })
+        .catch(() => undefined)
+        .finally(() => {
+          dirtyRef.current = false;
+        });
+    }, 120);
+  }, []);
+
+  const commit = useCallback(
+    (updater: (current: GymData) => GymData) => {
+      setData((current) => {
+        const next = updater(current);
+        if (next !== current) {
+          persistToSupabase(next);
+        }
+        return next;
+      });
+    },
+    [persistToSupabase],
+  );
 
   const resetDemo = useCallback(() => {
-    setData(deepClone(demoData));
-    window.localStorage.removeItem(STORAGE_KEY);
-  }, []);
+    const fresh = deepClone(demoData);
+    setData(fresh);
+    persistToSupabase(fresh);
+  }, [persistToSupabase]);
 
-  const updateGym = useCallback((patch: Partial<Gym>) => {
-    setData((current) => ({ ...current, gym: { ...current.gym, ...patch } }));
-  }, []);
+  const updateGym = useCallback(
+    (patch: Partial<Gym>) => {
+      commit((current) => ({ ...current, gym: { ...current.gym, ...patch } }));
+    },
+    [commit],
+  );
 
-  const updateOwnerProfile = useCallback((patch: Partial<OwnerProfile>) => {
-    setData((current) => ({ ...current, ownerProfile: { ...current.ownerProfile, ...patch } }));
-  }, []);
+  const updateOwnerProfile = useCallback(
+    (patch: Partial<OwnerProfile>) => {
+      commit((current) => ({ ...current, ownerProfile: { ...current.ownerProfile, ...patch } }));
+    },
+    [commit],
+  );
 
-  const addPlan = useCallback((plan: Omit<Plan, "id" | "createdAt">) => {
-    setData((current) => ({
-      ...current,
-      plans: [{ ...plan, id: uid("plan"), createdAt: now() }, ...current.plans],
-      activities: [createActivity("SYSTEM", "Membership plan created", `${plan.name} is now available to members.`), ...current.activities],
-    }));
-  }, []);
-
-  const updatePlan = useCallback((id: string, patch: Partial<Plan>) => {
-    setData((current) => ({
-      ...current,
-      plans: current.plans.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan)),
-    }));
-  }, []);
-
-  const registerMember = useCallback((input: MemberRegistrationInput): RegistrationResult => {
-    const memberId = uid("member");
-    const membershipId = uid("membership");
-    const invoiceId = uid("invoice");
-    let result: RegistrationResult = { memberId, invoiceId, invoiceNumber: "" };
-
-    setData((current) => {
-      const plan = current.plans.find((item) => item.id === input.planId && item.active);
-      if (!plan) throw new Error("That membership plan is not available.");
-      const invoiceNumber = nextSequence(current, "PLX");
-      result = { memberId, invoiceId, invoiceNumber };
-      const member = {
-        id: memberId,
-        fullName: input.fullName.trim(),
-        phone: input.phone.trim(),
-        email: input.email?.trim() || undefined,
-        joinedAt: today(),
-        status: "PENDING_PAYMENT" as const,
-        consentWhatsApp: input.consentWhatsApp,
-        avatarColor: ["#0f766e", "#7c3aed", "#2563eb", "#be185d"][current.members.length % 4],
-      };
-      const membership = {
-        id: membershipId,
-        memberId,
-        planId: plan.id,
-        startDate: input.preferredStartDate,
-        endDate: membershipEndDate(input.preferredStartDate, plan.durationDays),
-        status: "PENDING_PAYMENT" as const,
-        createdAt: now(),
-      };
-      const invoice = {
-        id: invoiceId,
-        invoiceNumber,
-        memberId,
-        membershipId,
-        planId: plan.id,
-        amountPaise: plan.pricePaise,
-        status: "PENDING" as const,
-        issuedAt: today(),
-        dueAt: input.preferredStartDate,
-      };
-      return {
+  const addPlan = useCallback(
+    (plan: Omit<Plan, "id" | "createdAt">) => {
+      commit((current) => ({
         ...current,
-        members: [member, ...current.members],
-        memberships: [membership, ...current.memberships],
-        invoices: [invoice, ...current.invoices],
-        activities: [
-          createActivity("MEMBER", "New registration", `${member.fullName} selected the ${plan.name} plan.`),
-          ...current.activities,
-        ],
-      };
-    });
-    return result;
-  }, []);
+        plans: [{ ...plan, id: uid("plan"), createdAt: now() }, ...current.plans],
+        activities: [createActivity("SYSTEM", "Membership plan created", `${plan.name} is now available to members.`), ...current.activities],
+      }));
+    },
+    [commit],
+  );
 
-  const updateMemberStatus = useCallback((memberId: string, status: MemberStatus) => {
-    setData((current) => ({
-      ...current,
-      members: current.members.map((member) => (member.id === memberId ? { ...member, status } : member)),
-      memberships: current.memberships.map((membership) =>
-        membership.memberId === memberId ? { ...membership, status } : membership,
-      ),
-    }));
-  }, []);
-
-  const renewMember = useCallback((input: { memberId: string; planId: string; startDate: string }): RegistrationResult => {
-    const membershipId = uid("membership");
-    const invoiceId = uid("invoice");
-    let result: RegistrationResult = { memberId: input.memberId, invoiceId, invoiceNumber: "" };
-    setData((current) => {
-      const member = current.members.find((item) => item.id === input.memberId);
-      const plan = current.plans.find((item) => item.id === input.planId && item.active);
-      if (!member) throw new Error("Member not found.");
-      if (!plan) throw new Error("That membership plan is not available.");
-      const hasCurrentMembership = current.memberships.some(
-        (membership) =>
-          membership.memberId === member.id &&
-          (membership.status === "ACTIVE" || membership.status === "EXPIRING_SOON") &&
-          membership.endDate > today(),
-      );
-      const invoiceNumber = nextSequence(current, "PLX");
-      result = { memberId: member.id, invoiceId, invoiceNumber };
-      return {
+  const updatePlan = useCallback(
+    (id: string, patch: Partial<Plan>) => {
+      commit((current) => ({
         ...current,
-        members: current.members.map((item) => (item.id === member.id ? { ...item, status: hasCurrentMembership ? item.status : "PENDING_PAYMENT" } : item)),
-        memberships: [{ id: membershipId, memberId: member.id, planId: plan.id, startDate: input.startDate, endDate: membershipEndDate(input.startDate, plan.durationDays), status: "PENDING_PAYMENT", createdAt: now() }, ...current.memberships],
-        invoices: [{ id: invoiceId, invoiceNumber, memberId: member.id, membershipId, planId: plan.id, amountPaise: plan.pricePaise, status: "PENDING", issuedAt: today(), dueAt: input.startDate }, ...current.invoices],
-        activities: [createActivity("MEMBER", "Renewal invoice created", `${member.fullName} selected the ${plan.name} plan for renewal.`), ...current.activities],
-      };
-    });
-    return result;
-  }, []);
+        plans: current.plans.map((plan) => (plan.id === id ? { ...plan, ...patch } : plan)),
+      }));
+    },
+    [commit],
+  );
 
-  const submitPayment = useCallback((input: { invoiceId: string; utr: string; paidAmountPaise: number; paidAt: string; screenshotName?: string }) => {
-    setData((current) => {
-      const invoice = current.invoices.find((item) => item.id === input.invoiceId);
-      if (!invoice) throw new Error("Invoice not found.");
-      if (invoice.status === "PAID") throw new Error("This invoice has already been paid.");
-      const hasActiveSubmission = current.paymentSubmissions.some(
-        (submission) => submission.invoiceId === input.invoiceId && submission.status === "PENDING_VERIFICATION",
-      );
-      if (hasActiveSubmission) throw new Error("A payment submission is already awaiting verification.");
-      const member = current.members.find((item) => item.id === invoice.memberId);
-      return {
+  const registerMember = useCallback(
+    (input: MemberRegistrationInput): RegistrationResult => {
+      const plan = data.plans.find((item) => item.id === input.planId && item.active);
+      if (!plan) throw new Error("Choose an active membership plan.");
+      const cleanPhone = input.phone.trim();
+      const duplicate = data.members.find((member) => member.phone.replace(/\D/g, "") === cleanPhone.replace(/\D/g, ""));
+      if (duplicate) throw new Error("A member with this phone number is already registered.");
+
+      const memberId = uid("member");
+      const membershipId = uid("membership");
+      const invoiceId = uid("invoice");
+      const invoiceNumber = nextSequence(data, "PLX");
+      const avatarColors = ["#0f766e", "#2563eb", "#7c3aed", "#be185d", "#b45309", "#15803d"];
+      const avatarColor = avatarColors[data.members.length % avatarColors.length];
+
+      commit((current) => ({
         ...current,
-        invoices: current.invoices.map((item) =>
-          item.id === input.invoiceId ? { ...item, status: "PENDING_VERIFICATION" } : item,
-        ),
-        paymentSubmissions: [
+        members: [
           {
-            id: uid("submission"),
-            invoiceId: input.invoiceId,
-            memberId: invoice.memberId,
-            utr: input.utr.trim().toUpperCase(),
-            paidAmountPaise: input.paidAmountPaise,
-            paidAt: input.paidAt,
-            screenshotName: input.screenshotName,
-            status: "PENDING_VERIFICATION",
-            submittedAt: now(),
+            id: memberId,
+            fullName: input.fullName.trim(),
+            phone: cleanPhone,
+            email: input.email?.trim() || undefined,
+            joinedAt: today(),
+            status: "PENDING_PAYMENT",
+            consentWhatsApp: input.consentWhatsApp,
+            avatarColor,
           },
-          ...current.paymentSubmissions,
+          ...current.members,
+        ],
+        memberships: [
+          {
+            id: membershipId,
+            memberId,
+            planId: plan.id,
+            startDate: input.preferredStartDate,
+            endDate: membershipEndDate(input.preferredStartDate, plan.durationDays),
+            status: "PENDING_PAYMENT",
+            createdAt: now(),
+          },
+          ...current.memberships,
+        ],
+        invoices: [
+          {
+            id: invoiceId,
+            invoiceNumber,
+            memberId,
+            membershipId,
+            planId: plan.id,
+            amountPaise: plan.pricePaise,
+            status: "PENDING",
+            issuedAt: today(),
+            dueAt: today(),
+          },
+          ...current.invoices,
         ],
         activities: [
-          createActivity("PAYMENT", "Payment submitted", `${member?.fullName ?? "A member"} submitted a UPI reference for review.`),
+          createActivity("MEMBER", "New member registered", `${input.fullName.trim()} requested ${plan.name} · ${invoiceNumber}`),
           ...current.activities,
         ],
-      };
-    });
-  }, []);
+      }));
 
-  const approveSubmission = useCallback((submissionId: string) => {
-    setData((current) => {
-      const submission = current.paymentSubmissions.find((item) => item.id === submissionId);
-      if (!submission || submission.status !== "PENDING_VERIFICATION") {
-        throw new Error("This payment submission can no longer be approved.");
-      }
-      const invoice = current.invoices.find((item) => item.id === submission.invoiceId);
-      if (!invoice) throw new Error("Invoice not found.");
-      if (submission.paidAmountPaise !== invoice.amountPaise) {
-        throw new Error("Submitted amount does not match the invoice. Reject or correct it before approval.");
-      }
-      if (current.payments.some((payment) => payment.reference === submission.utr && payment.status === "PAID")) {
-        throw new Error("This UTR already appears in the payment ledger.");
-      }
-      const member = current.members.find((item) => item.id === invoice.memberId);
-      const receiptNumber = nextSequence(current, "RCP");
-      return {
+      return { memberId, invoiceId, invoiceNumber };
+    },
+    [data, commit],
+  );
+
+  const renewMember = useCallback(
+    (input: { memberId: string; planId: string; startDate: string }): RegistrationResult => {
+      const plan = data.plans.find((item) => item.id === input.planId && item.active);
+      const member = data.members.find((item) => item.id === input.memberId);
+      if (!plan || !member) throw new Error("Select a valid member and plan.");
+
+      const membershipId = uid("membership");
+      const invoiceId = uid("invoice");
+      const invoiceNumber = nextSequence(data, "PLX");
+
+      commit((current) => ({
         ...current,
-        paymentSubmissions: current.paymentSubmissions.map((item) =>
-          item.id === submissionId ? { ...item, status: "PAID" } : item,
-        ),
-        invoices: current.invoices.map((item) =>
-          item.id === invoice.id ? { ...item, status: "PAID", paidAt: today() } : item,
-        ),
-        memberships: current.memberships.map((item) =>
-          item.id === invoice.membershipId ? { ...item, status: "ACTIVE" } : item,
-        ),
+        memberships: [
+          {
+            id: membershipId,
+            memberId: member.id,
+            planId: plan.id,
+            startDate: input.startDate,
+            endDate: membershipEndDate(input.startDate, plan.durationDays),
+            status: "PENDING_PAYMENT",
+            createdAt: now(),
+          },
+          ...current.memberships,
+        ],
+        invoices: [
+          {
+            id: invoiceId,
+            invoiceNumber,
+            memberId: member.id,
+            membershipId,
+            planId: plan.id,
+            amountPaise: plan.pricePaise,
+            status: "PENDING",
+            issuedAt: today(),
+            dueAt: input.startDate,
+          },
+          ...current.invoices,
+        ],
         members: current.members.map((item) =>
-          item.id === invoice.memberId ? { ...item, status: "ACTIVE" } : item,
-        ),
-        payments: [
-          {
-            id: uid("payment"),
-            invoiceId: invoice.id,
-            memberId: invoice.memberId,
-            amountPaise: invoice.amountPaise,
-            method: "UPI_QR",
-            reference: submission.utr,
-            status: "PAID",
-            paidAt: submission.paidAt,
-            receiptNumber,
-          },
-          ...current.payments,
-        ],
-        activities: [
-          createActivity("PAYMENT", "Payment approved", `${member?.fullName ?? "Member"}'s membership is now active.`),
-          ...current.activities,
-        ],
-      };
-    });
-  }, []);
-
-  const rejectSubmission = useCallback((submissionId: string, reason: string) => {
-    setData((current) => {
-      const submission = current.paymentSubmissions.find((item) => item.id === submissionId);
-      if (!submission || submission.status !== "PENDING_VERIFICATION") {
-        throw new Error("This payment submission can no longer be rejected.");
-      }
-      const invoice = current.invoices.find((item) => item.id === submission.invoiceId);
-      const member = current.members.find((item) => item.id === submission.memberId);
-      return {
-        ...current,
-        paymentSubmissions: current.paymentSubmissions.map((item) =>
-          item.id === submissionId ? { ...item, status: "REJECTED", rejectionReason: reason.trim() } : item,
-        ),
-        invoices: current.invoices.map((item) =>
-          item.id === submission.invoiceId ? { ...item, status: "PENDING" } : item,
+          item.id === member.id ? { ...item, status: "PENDING_PAYMENT" } : item,
         ),
         activities: [
-          createActivity("PAYMENT", "Payment rejected", `${member?.fullName ?? "Member"} can resubmit their payment details.${invoice ? ` ${invoice.invoiceNumber}` : ""}`),
+          createActivity("MEMBER", "Renewal invoice created", `${member.fullName} requested ${plan.name} renewal · ${invoiceNumber}`),
           ...current.activities,
         ],
-      };
-    });
-  }, []);
+      }));
 
-  const recordCashPayment = useCallback((input: { invoiceId: string; amountPaise: number; paidAt: string; note?: string }) => {
-    setData((current) => {
-      const invoice = current.invoices.find((item) => item.id === input.invoiceId);
-      if (!invoice) throw new Error("Invoice not found.");
-      if (invoice.status === "PAID") throw new Error("This invoice has already been paid.");
-      if (input.amountPaise !== invoice.amountPaise) throw new Error("Cash amount must equal the invoice total.");
-      const member = current.members.find((item) => item.id === invoice.memberId);
-      const receiptNumber = nextSequence(current, "RCP");
-      return {
+      return { memberId: member.id, invoiceId, invoiceNumber };
+    },
+    [data, commit],
+  );
+
+  const updateMemberStatus = useCallback(
+    (memberId: string, status: MemberStatus) => {
+      commit((current) => {
+        const member = current.members.find((item) => item.id === memberId);
+        return {
+          ...current,
+          members: current.members.map((item) => (item.id === memberId ? { ...item, status } : item)),
+          activities: [
+            createActivity("MEMBER", "Member status updated", `${member?.fullName ?? "Member"} changed to ${status.toLowerCase().replaceAll("_", " ")}.`),
+            ...current.activities,
+          ],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const submitPayment = useCallback(
+    (input: { invoiceId: string; utr: string; paidAmountPaise: number; paidAt: string; screenshotName?: string }) => {
+      commit((current) => {
+        const invoice = current.invoices.find((item) => item.id === input.invoiceId);
+        if (!invoice) throw new Error("Invoice not found.");
+        if (invoice.status === "PAID") throw new Error("This invoice has already been paid.");
+        const member = current.members.find((item) => item.id === invoice.memberId);
+        const duplicateUtr = current.paymentSubmissions.some(
+          (item) => item.utr.trim().toLowerCase() === input.utr.trim().toLowerCase(),
+        );
+        if (duplicateUtr) throw new Error("That UTR has already been submitted.");
+
+        return {
+          ...current,
+          paymentSubmissions: [
+            {
+              id: uid("sub"),
+              invoiceId: invoice.id,
+              memberId: invoice.memberId,
+              utr: input.utr.trim(),
+              paidAmountPaise: input.paidAmountPaise,
+              paidAt: input.paidAt,
+              screenshotName: input.screenshotName,
+              submittedAt: now(),
+              status: "PENDING_VERIFICATION",
+            },
+            ...current.paymentSubmissions,
+          ],
+          invoices: current.invoices.map((item) =>
+            item.id === invoice.id ? { ...item, status: "PENDING_VERIFICATION" } : item,
+          ),
+          activities: [
+            createActivity("PAYMENT", "Payment submitted", `${member?.fullName ?? "Member"} submitted UTR ${input.utr.trim()} for review.`),
+            ...current.activities,
+          ],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const approveSubmission = useCallback(
+    (submissionId: string) => {
+      commit((current) => {
+        const submission = current.paymentSubmissions.find((item) => item.id === submissionId);
+        if (!submission || submission.status !== "PENDING_VERIFICATION") return current;
+        const invoice = current.invoices.find((item) => item.id === submission.invoiceId);
+        const member = current.members.find((item) => item.id === submission.memberId);
+        const receiptNumber = nextSequence(current, "RCP");
+        return {
+          ...current,
+          paymentSubmissions: current.paymentSubmissions.map((item) =>
+            item.id === submissionId ? { ...item, status: "PAID" } : item,
+          ),
+          invoices: current.invoices.map((item) =>
+            item.id === submission.invoiceId ? { ...item, status: "PAID", paidAt: submission.paidAt } : item,
+          ),
+          memberships: invoice
+            ? current.memberships.map((item) =>
+                item.id === invoice.membershipId ? { ...item, status: "ACTIVE" } : item,
+              )
+            : current.memberships,
+          members: current.members.map((item) =>
+            item.id === submission.memberId ? { ...item, status: "ACTIVE" } : item,
+          ),
+          payments: [
+            {
+              id: uid("payment"),
+              invoiceId: submission.invoiceId,
+              memberId: submission.memberId,
+              amountPaise: submission.paidAmountPaise,
+              method: "UPI_QR",
+              reference: submission.utr,
+              status: "PAID",
+              paidAt: submission.paidAt,
+              receiptNumber,
+            },
+            ...current.payments,
+          ],
+          activities: [
+            createActivity("PAYMENT", "Payment verified", `${member?.fullName ?? "Member"}'s payment was approved and receipt ${receiptNumber} created.`),
+            ...current.activities,
+          ],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const rejectSubmission = useCallback(
+    (submissionId: string, reason: string) => {
+      commit((current) => {
+        const submission = current.paymentSubmissions.find((item) => item.id === submissionId);
+        if (!submission || submission.status !== "PENDING_VERIFICATION") return current;
+        const member = current.members.find((item) => item.id === submission.memberId);
+        const invoice = current.invoices.find((item) => item.id === submission.invoiceId);
+        return {
+          ...current,
+          paymentSubmissions: current.paymentSubmissions.map((item) =>
+            item.id === submissionId ? { ...item, status: "REJECTED", rejectionReason: reason.trim() } : item,
+          ),
+          invoices: current.invoices.map((item) =>
+            item.id === submission.invoiceId ? { ...item, status: "PENDING" } : item,
+          ),
+          activities: [
+            createActivity("PAYMENT", "Payment rejected", `${member?.fullName ?? "Member"} can resubmit their payment details.${invoice ? ` ${invoice.invoiceNumber}` : ""}`),
+            ...current.activities,
+          ],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const recordCashPayment = useCallback(
+    (input: { invoiceId: string; amountPaise: number; paidAt: string; note?: string }) => {
+      commit((current) => {
+        const invoice = current.invoices.find((item) => item.id === input.invoiceId);
+        if (!invoice) throw new Error("Invoice not found.");
+        if (invoice.status === "PAID") throw new Error("This invoice has already been paid.");
+        if (input.amountPaise !== invoice.amountPaise) throw new Error("Cash amount must equal the invoice total.");
+        const member = current.members.find((item) => item.id === invoice.memberId);
+        const receiptNumber = nextSequence(current, "RCP");
+        return {
+          ...current,
+          invoices: current.invoices.map((item) =>
+            item.id === invoice.id ? { ...item, status: "PAID", paidAt: input.paidAt } : item,
+          ),
+          memberships: current.memberships.map((item) =>
+            item.id === invoice.membershipId ? { ...item, status: "ACTIVE" } : item,
+          ),
+          members: current.members.map((item) => (item.id === invoice.memberId ? { ...item, status: "ACTIVE" } : item)),
+          payments: [
+            {
+              id: uid("payment"),
+              invoiceId: invoice.id,
+              memberId: invoice.memberId,
+              amountPaise: input.amountPaise,
+              method: "CASH",
+              reference: input.note?.trim() || undefined,
+              status: "PAID",
+              paidAt: input.paidAt,
+              receiptNumber,
+            },
+            ...current.payments,
+          ],
+          activities: [
+            createActivity("PAYMENT", "Payment verified", `${member?.fullName ?? "Member"}'s payment was verified and membership activated.`),
+            ...current.activities,
+          ],
+        };
+      });
+    },
+    [commit],
+  );
+
+  const updatePaymentSettings = useCallback(
+    (patch: Partial<PaymentSettings>) => {
+      commit((current) => ({ ...current, paymentSettings: { ...current.paymentSettings, ...patch } }));
+    },
+    [commit],
+  );
+
+  const updateAutomationSettings = useCallback(
+    (patch: Partial<AutomationSettings>) => {
+      commit((current) => ({ ...current, automationSettings: { ...current.automationSettings, ...patch } }));
+    },
+    [commit],
+  );
+
+  const addStaff = useCallback(
+    (staff: Omit<StaffMember, "id" | "joinedAt" | "active">) => {
+      commit((current) => ({
         ...current,
-        invoices: current.invoices.map((item) =>
-          item.id === invoice.id ? { ...item, status: "PAID", paidAt: input.paidAt } : item,
-        ),
-        memberships: current.memberships.map((item) =>
-          item.id === invoice.membershipId ? { ...item, status: "ACTIVE" } : item,
-        ),
-        members: current.members.map((item) => (item.id === invoice.memberId ? { ...item, status: "ACTIVE" } : item)),
-        payments: [
-          {
-            id: uid("payment"),
-            invoiceId: invoice.id,
-            memberId: invoice.memberId,
-            amountPaise: input.amountPaise,
-            method: "CASH",
-            reference: input.note?.trim() || undefined,
-            status: "PAID",
-            paidAt: input.paidAt,
-            receiptNumber,
-          },
-          ...current.payments,
-        ],
-        activities: [
-          createActivity("PAYMENT", "Cash collected", `${member?.fullName ?? "Member"}'s cash payment was recorded.`),
-          ...current.activities,
-        ],
-      };
-    });
-  }, []);
+        staff: [{ ...staff, id: uid("staff"), active: true, joinedAt: today() }, ...current.staff],
+        activities: [createActivity("SYSTEM", "Staff member invited", `${staff.name} was invited as ${staff.role.toLowerCase()}.`), ...current.activities],
+      }));
+    },
+    [commit],
+  );
 
-  const updatePaymentSettings = useCallback((patch: Partial<PaymentSettings>) => {
-    setData((current) => ({ ...current, paymentSettings: { ...current.paymentSettings, ...patch } }));
-  }, []);
-
-  const updateAutomationSettings = useCallback((patch: Partial<AutomationSettings>) => {
-    setData((current) => ({ ...current, automationSettings: { ...current.automationSettings, ...patch } }));
-  }, []);
-
-  const addStaff = useCallback((staff: Omit<StaffMember, "id" | "joinedAt" | "active">) => {
-    setData((current) => ({
-      ...current,
-      staff: [{ ...staff, id: uid("staff"), active: true, joinedAt: today() }, ...current.staff],
-      activities: [createActivity("SYSTEM", "Staff member invited", `${staff.name} was invited as ${staff.role.toLowerCase()}.`), ...current.activities],
-    }));
-  }, []);
-
-  const toggleStaff = useCallback((staffId: string) => {
-    setData((current) => ({
-      ...current,
-      staff: current.staff.map((staff) => (staff.id === staffId ? { ...staff, active: !staff.active } : staff)),
-    }));
-  }, []);
-
-  const checkIn = useCallback((memberId: string) => {
-    setData((current) => {
-      const member = current.members.find((item) => item.id === memberId);
-      const alreadyCheckedIn = current.attendance.some(
-        (item) => item.memberId === memberId && item.checkedInAt.slice(0, 10) === today(),
-      );
-      if (!member || member.status !== "ACTIVE" || alreadyCheckedIn) return current;
-      return {
+  const toggleStaff = useCallback(
+    (staffId: string) => {
+      commit((current) => ({
         ...current,
-        attendance: [{ id: uid("attendance"), memberId, checkedInAt: now() }, ...current.attendance],
-        activities: [createActivity("ATTENDANCE", "Member check-in", `${member.fullName} checked in at the front desk.`), ...current.activities],
-      };
-    });
-  }, []);
+        staff: current.staff.map((staff) => (staff.id === staffId ? { ...staff, active: !staff.active } : staff)),
+      }));
+    },
+    [commit],
+  );
+
+  const checkIn = useCallback(
+    (memberId: string) => {
+      commit((current) => {
+        const member = current.members.find((item) => item.id === memberId);
+        const alreadyCheckedIn = current.attendance.some(
+          (item) => item.memberId === memberId && item.checkedInAt.slice(0, 10) === today(),
+        );
+        if (!member || member.status !== "ACTIVE" || alreadyCheckedIn) return current;
+        return {
+          ...current,
+          attendance: [{ id: uid("attendance"), memberId, checkedInAt: now() }, ...current.attendance],
+          activities: [createActivity("ATTENDANCE", "Member check-in", `${member.fullName} checked in at the front desk.`), ...current.activities],
+        };
+      });
+    },
+    [commit],
+  );
 
   const value = useMemo<StoreContextValue>(
     () => ({
       data,
       hydrated,
-      isDemo: true,
+      isDemo: !supabaseConnected,
       resetDemo,
       updateGym,
       updateOwnerProfile,
@@ -432,7 +556,7 @@ export function GymStoreProvider({ children }: { children: React.ReactNode }) {
       toggleStaff,
       checkIn,
     }),
-    [data, hydrated, resetDemo, updateGym, updateOwnerProfile, addPlan, updatePlan, registerMember, renewMember, updateMemberStatus, submitPayment, approveSubmission, rejectSubmission, recordCashPayment, updatePaymentSettings, updateAutomationSettings, addStaff, toggleStaff, checkIn],
+    [data, hydrated, supabaseConnected, resetDemo, updateGym, updateOwnerProfile, addPlan, updatePlan, registerMember, renewMember, updateMemberStatus, submitPayment, approveSubmission, rejectSubmission, recordCashPayment, updatePaymentSettings, updateAutomationSettings, addStaff, toggleStaff, checkIn],
   );
 
   return <GymStoreContext.Provider value={value}>{children}</GymStoreContext.Provider>;
