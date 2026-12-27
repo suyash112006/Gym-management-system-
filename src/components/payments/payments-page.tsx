@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
-import { Banknote, CheckCircle2, Download, Search, ShieldCheck, WalletCards } from "lucide-react";
+import { Banknote, CheckCircle2, Clock, Download, FileText, Search, ShieldCheck, WalletCards } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -12,25 +12,57 @@ import { downloadReceiptPdf } from "@/lib/receipt-pdf";
 import { cn, formatCurrency, formatDate } from "@/lib/utils";
 import { useLocalToday } from "@/lib/client-hooks";
 
+type ViewTab = "PAYMENTS" | "INVOICES";
+type InvoiceFilter = "ALL" | "PAID" | "PENDING" | "PENDING_VERIFICATION" | "OVERDUE";
+
+const invoiceFilterTabs: Array<{ key: InvoiceFilter; label: string }> = [
+  { key: "ALL", label: "All" },
+  { key: "PAID", label: "Paid" },
+  { key: "PENDING", label: "Pending" },
+  { key: "PENDING_VERIFICATION", label: "Review" },
+  { key: "OVERDUE", label: "Overdue" },
+];
+
 export function PaymentsPage() {
   const { data } = useGymStore();
+  const [view, setView] = useState<ViewTab>("PAYMENTS");
   const [cashOpen, setCashOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [methodFilter, setMethodFilter] = useState<"ALL" | "UPI_QR" | "CASH">("ALL");
+  const [invoiceFilter, setInvoiceFilter] = useState<InvoiceFilter>("ALL");
 
   const paid = data.payments.filter((payment) => payment.status === "PAID");
   const total = paid.reduce((sum, payment) => sum + payment.amountPaise, 0);
   const cashTotal = paid.filter((payment) => payment.method === "CASH").reduce((sum, payment) => sum + payment.amountPaise, 0);
   const upiTotal = paid.filter((payment) => payment.method === "UPI_QR").reduce((sum, payment) => sum + payment.amountPaise, 0);
+  const outstandingCount = data.invoices.filter((i) => i.status === "PENDING" || i.status === "OVERDUE" || i.status === "PENDING_VERIFICATION").length;
   const pendingCount = data.paymentSubmissions.filter((item) => item.status === "PENDING_VERIFICATION").length;
 
-  const rows = paid
-    .filter((payment) => methodFilter === "ALL" || payment.method === methodFilter)
-    .filter((payment) => {
-      const member = data.members.find((item) => item.id === payment.memberId);
-      const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
-      return `${member?.fullName} ${invoice?.invoiceNumber} ${payment.reference ?? ""}`.toLowerCase().includes(search.toLowerCase());
-    });
+  const paymentRows = useMemo(
+    () =>
+      paid
+        .filter((payment) => methodFilter === "ALL" || payment.method === methodFilter)
+        .filter((payment) => {
+          const member = data.members.find((item) => item.id === payment.memberId);
+          const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
+          return `${member?.fullName} ${invoice?.invoiceNumber} ${payment.reference ?? ""}`.toLowerCase().includes(search.toLowerCase());
+        }),
+    [paid, methodFilter, data.members, data.invoices, search],
+  );
+
+  const invoiceRows = useMemo(
+    () =>
+      data.invoices
+        .filter((invoice) => {
+          const member = data.members.find((item) => item.id === invoice.memberId);
+          return (
+            (invoiceFilter === "ALL" || invoice.status === invoiceFilter) &&
+            `${invoice.invoiceNumber} ${member?.fullName}`.toLowerCase().includes(search.toLowerCase())
+          );
+        })
+        .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt)),
+    [data.invoices, data.members, invoiceFilter, search],
+  );
 
   return (
     <div style={{ display: "grid", gap: 18 }}>
@@ -38,10 +70,10 @@ export function PaymentsPage() {
         <div>
           <span className="live-pill">
             <span className="live-pill-dot" aria-hidden="true" />
-            Immutable ledger
+            Payments &amp; invoices
           </span>
           <h1 className="page-title" style={{ marginTop: 10 }}>Payments</h1>
-          <p className="page-subtitle">Confirmed collections and a protected cash-recording workflow.</p>
+          <p className="page-subtitle">Confirmed collections, generated invoices, PDF receipts, and cash recording in one place.</p>
         </div>
         <div className="page-actions">
           <Link href="/payments/verification">
@@ -81,14 +113,35 @@ export function PaymentsPage() {
           change={`${paid.filter((item) => item.method === "CASH").length} txns`}
         />
         <MetricCard
-          label="Pending review"
-          value={<AnimatedNumber value={pendingCount} />}
-          icon={<ShieldCheck size={15} />}
+          label="Outstanding bills"
+          value={<AnimatedNumber value={outstandingCount} />}
+          icon={<Clock size={15} />}
           tone="blue"
-          pillTone={pendingCount > 0 ? "warning" : "success"}
-          change={pendingCount > 0 ? "Awaiting" : "All clear"}
+          pillTone={outstandingCount > 0 ? "warning" : "success"}
+          change={outstandingCount > 0 ? "Unpaid" : "All clear"}
         />
       </section>
+
+      <div className="pill-tabs bento-enter bento-delay-2" role="tablist" aria-label="Billing view">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "PAYMENTS"}
+          onClick={() => setView("PAYMENTS")}
+          className={cn("pill-tab", view === "PAYMENTS" && "pill-tab-active")}
+        >
+          Payments ({paid.length})
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view === "INVOICES"}
+          onClick={() => setView("INVOICES")}
+          className={cn("pill-tab", view === "INVOICES" && "pill-tab-active")}
+        >
+          Invoices &amp; Receipts ({data.invoices.length})
+        </button>
+      </div>
 
       <section className="card bento-enter bento-delay-2" style={{ overflow: "hidden" }}>
         <div className="filters" style={{ justifyContent: "space-between" }}>
@@ -98,51 +151,184 @@ export function PaymentsPage() {
               className="input"
               value={search}
               onChange={(event) => setSearch(event.target.value)}
-              placeholder="Search member, invoice or reference..."
-              aria-label="Search payments"
+              placeholder={view === "PAYMENTS" ? "Search member, invoice or reference..." : "Search invoice or member..."}
+              aria-label="Search payments and invoices"
             />
           </div>
-          <div className="pill-tabs" role="tablist" aria-label="Payment method filter">
-            {([
-              ["ALL", "All methods"],
-              ["UPI_QR", "UPI QR"],
-              ["CASH", "Cash"],
-            ] as const).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                role="tab"
-                aria-selected={methodFilter === key}
-                onClick={() => setMethodFilter(key)}
-                className={cn("pill-tab", methodFilter === key && "pill-tab-active")}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
+
+          {view === "PAYMENTS" ? (
+            <div className="pill-tabs" role="tablist" aria-label="Payment method filter">
+              {([
+                ["ALL", "All methods"],
+                ["UPI_QR", "UPI QR"],
+                ["CASH", "Cash"],
+              ] as const).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  role="tab"
+                  aria-selected={methodFilter === key}
+                  onClick={() => setMethodFilter(key)}
+                  className={cn("pill-tab", methodFilter === key && "pill-tab-active")}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          ) : (
+            <div className="pill-tabs" role="tablist" aria-label="Invoice status filter">
+              {invoiceFilterTabs.map((tab) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={invoiceFilter === tab.key}
+                  onClick={() => setInvoiceFilter(tab.key)}
+                  className={cn("pill-tab", invoiceFilter === tab.key && "pill-tab-active")}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
-        {rows.length ? (
+        {view === "PAYMENTS" ? (
+          paymentRows.length ? (
+            <>
+              <div className="table-scroll desktop-table-view" style={{ padding: "8px 20px 16px" }}>
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Invoice</th>
+                      <th>Method</th>
+                      <th>Received</th>
+                      <th>Amount</th>
+                      <th style={{ textAlign: "right" }}>Receipt</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paymentRows.map((payment) => {
+                      const member = data.members.find((item) => item.id === payment.memberId);
+                      const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
+                      const plan = data.plans.find((item) => item.id === invoice?.planId);
+                      return (
+                        <tr key={payment.id}>
+                          <td>
+                            <div className="table-person">
+                              <Avatar name={member?.fullName ?? "Member"} color={member?.avatarColor} size="sm" />
+                              <div>
+                                {member?.fullName}
+                                <small>{member?.phone}</small>
+                              </div>
+                            </div>
+                          </td>
+                          <td>
+                            <strong style={{ color: "var(--ink)" }}>{invoice?.invoiceNumber}</strong>
+                            <span className="table-meta">{plan?.name}</span>
+                          </td>
+                          <td>
+                            <StatusBadge
+                              status={payment.method === "UPI_QR" ? "UPI QR" : "CASH"}
+                              tone={payment.method === "UPI_QR" ? "info" : "neutral"}
+                            />
+                          </td>
+                          <td>{formatDate(payment.paidAt)}</td>
+                          <td style={{ fontWeight: 720, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
+                            {formatCurrency(payment.amountPaise)}
+                          </td>
+                          <td style={{ textAlign: "right" }}>
+                            <button
+                              type="button"
+                              className="table-action"
+                              onClick={() => {
+                                if (member && invoice) downloadReceiptPdf({ gym: data.gym, member, invoice, plan, payment });
+                              }}
+                            >
+                              <Download size={13} /> Receipt
+                            </button>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="mobile-record-list">
+                {paymentRows.map((payment) => {
+                  const member = data.members.find((item) => item.id === payment.memberId);
+                  const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
+                  const plan = data.plans.find((item) => item.id === invoice?.planId);
+                  return (
+                    <article key={payment.id} className="mobile-record-card">
+                      <div className="mobile-record-top">
+                        <div className="table-person">
+                          <Avatar name={member?.fullName ?? "Member"} color={member?.avatarColor} size="sm" />
+                          <div>
+                            <strong style={{ display: "block", color: "var(--ink)", fontSize: 13 }}>{member?.fullName}</strong>
+                            <small>{invoice?.invoiceNumber} · {formatDate(payment.paidAt)}</small>
+                          </div>
+                        </div>
+                        <StatusBadge
+                          status={payment.method === "UPI_QR" ? "UPI QR" : "CASH"}
+                          tone={payment.method === "UPI_QR" ? "info" : "neutral"}
+                        />
+                      </div>
+                      <div className="mobile-record-meta">
+                        <div>
+                          <strong style={{ fontSize: 14 }}>{formatCurrency(payment.amountPaise)}</strong>
+                          <span>{plan?.name}</span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => {
+                            if (member && invoice) downloadReceiptPdf({ gym: data.gym, member, invoice, plan, payment });
+                          }}
+                        >
+                          <Download size={13} /> Receipt
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <EmptyState
+              icon={<WalletCards size={22} />}
+              title="No confirmed payments found"
+              description="Confirmed cash and approved UPI payments will appear in the immutable ledger."
+            />
+          )
+        ) : invoiceRows.length ? (
           <>
             <div className="table-scroll desktop-table-view" style={{ padding: "8px 20px 16px" }}>
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Member</th>
                     <th>Invoice</th>
-                    <th>Method</th>
-                    <th>Received</th>
+                    <th>Member</th>
+                    <th>Plan</th>
+                    <th>Issued</th>
                     <th>Amount</th>
-                    <th style={{ textAlign: "right" }}>Receipt</th>
+                    <th>Status</th>
+                    <th style={{ textAlign: "right" }}>Action</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((payment) => {
-                    const member = data.members.find((item) => item.id === payment.memberId);
-                    const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
-                    const plan = data.plans.find((item) => item.id === invoice?.planId);
+                  {invoiceRows.map((invoice) => {
+                    const member = data.members.find((item) => item.id === invoice.memberId);
+                    const plan = data.plans.find((item) => item.id === invoice.planId);
+                    const payment = data.payments.find((item) => item.invoiceId === invoice.id && item.status === "PAID");
                     return (
-                      <tr key={payment.id}>
+                      <tr key={invoice.id}>
+                        <td>
+                          <strong style={{ color: "var(--ink)", fontSize: 12 }}>{invoice.invoiceNumber}</strong>
+                          <span className="table-meta">Due {formatDate(invoice.dueAt)}</span>
+                        </td>
                         <td>
                           <div className="table-person">
                             <Avatar name={member?.fullName ?? "Member"} color={member?.avatarColor} size="sm" />
@@ -152,30 +338,30 @@ export function PaymentsPage() {
                             </div>
                           </div>
                         </td>
-                        <td>
-                          <strong style={{ color: "var(--ink)" }}>{invoice?.invoiceNumber}</strong>
-                          <span className="table-meta">{plan?.name}</span>
-                        </td>
-                        <td>
-                          <StatusBadge
-                            status={payment.method === "UPI_QR" ? "UPI QR" : "CASH"}
-                            tone={payment.method === "UPI_QR" ? "info" : "neutral"}
-                          />
-                        </td>
-                        <td>{formatDate(payment.paidAt)}</td>
+                        <td>{plan?.name}</td>
+                        <td>{formatDate(invoice.issuedAt)}</td>
                         <td style={{ fontWeight: 720, color: "var(--ink)", fontVariantNumeric: "tabular-nums" }}>
-                          {formatCurrency(payment.amountPaise)}
+                          {formatCurrency(invoice.amountPaise)}
                         </td>
+                        <td><StatusBadge status={invoice.status} /></td>
                         <td style={{ textAlign: "right" }}>
-                          <button
-                            type="button"
-                            className="table-action"
-                            onClick={() => {
-                              if (member && invoice) downloadReceiptPdf({ gym: data.gym, member, invoice, plan, payment });
-                            }}
-                          >
-                            <Download size={13} /> Receipt
-                          </button>
+                          {payment && member ? (
+                            <button
+                              type="button"
+                              className="table-action"
+                              onClick={() => downloadReceiptPdf({ gym: data.gym, member, plan, invoice, payment })}
+                            >
+                              <Download size={13} /> Receipt
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              className="table-action"
+                              onClick={() => setCashOpen(true)}
+                            >
+                              Collect
+                            </button>
+                          )}
                         </td>
                       </tr>
                     );
@@ -185,39 +371,40 @@ export function PaymentsPage() {
             </div>
 
             <div className="mobile-record-list">
-              {rows.map((payment) => {
-                const member = data.members.find((item) => item.id === payment.memberId);
-                const invoice = data.invoices.find((item) => item.id === payment.invoiceId);
-                const plan = data.plans.find((item) => item.id === invoice?.planId);
+              {invoiceRows.map((invoice) => {
+                const member = data.members.find((item) => item.id === invoice.memberId);
+                const plan = data.plans.find((item) => item.id === invoice.planId);
+                const payment = data.payments.find((item) => item.invoiceId === invoice.id && item.status === "PAID");
                 return (
-                  <article key={payment.id} className="mobile-record-card">
+                  <article key={invoice.id} className="mobile-record-card">
                     <div className="mobile-record-top">
                       <div className="table-person">
                         <Avatar name={member?.fullName ?? "Member"} color={member?.avatarColor} size="sm" />
                         <div>
                           <strong style={{ display: "block", color: "var(--ink)", fontSize: 13 }}>{member?.fullName}</strong>
-                          <small>{invoice?.invoiceNumber} · {formatDate(payment.paidAt)}</small>
+                          <small>{invoice.invoiceNumber} · {plan?.name}</small>
                         </div>
                       </div>
-                      <StatusBadge
-                        status={payment.method === "UPI_QR" ? "UPI QR" : "CASH"}
-                        tone={payment.method === "UPI_QR" ? "info" : "neutral"}
-                      />
+                      <StatusBadge status={invoice.status} />
                     </div>
                     <div className="mobile-record-meta">
                       <div>
-                        <strong style={{ fontSize: 14 }}>{formatCurrency(payment.amountPaise)}</strong>
-                        <span>{plan?.name}</span>
+                        <strong style={{ fontSize: 14, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(invoice.amountPaise)}</strong>
+                        <span>Due {formatDate(invoice.dueAt)}</span>
                       </div>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          if (member && invoice) downloadReceiptPdf({ gym: data.gym, member, invoice, plan, payment });
-                        }}
-                      >
-                        <Download size={13} /> Receipt
-                      </Button>
+                      {payment && member ? (
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => downloadReceiptPdf({ gym: data.gym, member, plan, invoice, payment })}
+                        >
+                          <Download size={13} /> Receipt
+                        </Button>
+                      ) : (
+                        <Button size="sm" variant="outline" onClick={() => setCashOpen(true)}>
+                          Collect
+                        </Button>
+                      )}
                     </div>
                   </article>
                 );
@@ -226,9 +413,9 @@ export function PaymentsPage() {
           </>
         ) : (
           <EmptyState
-            icon={<WalletCards size={22} />}
-            title="No confirmed payments found"
-            description="Confirmed cash and approved UPI payments will appear in the immutable ledger."
+            icon={<FileText size={22} />}
+            title="No invoices match this view"
+            description="Change the filters or create a membership to generate a new invoice."
           />
         )}
       </section>

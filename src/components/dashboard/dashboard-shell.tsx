@@ -17,7 +17,6 @@ import {
   LogOut,
   Menu,
   QrCode,
-  ReceiptText,
   Search,
   Settings,
   ShieldCheck,
@@ -36,7 +35,6 @@ const primaryNav = [
   { href: "/plans", label: "Membership Plans", icon: ClipboardCheck },
   { href: "/payments", label: "Payments", icon: WalletCards },
   { href: "/payments/verification", label: "Verification Center", icon: ShieldCheck, showPending: true },
-  { href: "/invoices", label: "Invoices & Receipts", icon: ReceiptText },
   { href: "/renewals", label: "Renewals", icon: CalendarClock },
   { href: "/attendance", label: "Attendance", icon: Activity },
 ];
