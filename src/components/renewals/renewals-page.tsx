@@ -230,8 +230,12 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
       const expiryText = formatDate(currentMembership.endDate);
       const startText = formatDate(startDate);
       const messageText = `Hi ${member?.fullName ?? "Member"}, your ${planLabel} plan at ${data.gym.name} expires on ${expiryText}. Renewal amount: ${amountText} (new term starts ${startText}). Scan the attached UPI QR code to pay and share your UTR to activate!`;
+      const upiBlock =
+        data.paymentSettings.upiEnabled && (data.paymentSettings.upiId || data.paymentSettings.accountHolder)
+          ? `\n\n💳 UPI Payment Details\n${data.paymentSettings.accountHolder ? `- Account: ${data.paymentSettings.accountHolder}\n` : ""}${data.paymentSettings.upiId ? `- UPI ID: ${data.paymentSettings.upiId}\n` : ""}${data.paymentSettings.instructions ? `- Note: ${data.paymentSettings.instructions}` : ""}`
+          : "";
       const waDigits = (member?.phone ?? "").replace(/\D/g, "");
-      const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText)}`;
+      const waFallbackUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(messageText + upiBlock)}`;
 
       let apiOk = false;
       let sentWithQr = false;
@@ -262,11 +266,17 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             apiError = json.error || `WhatsApp API returned HTTP ${res.status}.`;
           }
         } catch {
-          apiError = "Could not reach WhatsApp API. Use the Open in WhatsApp button below.";
+          apiError = "Could not reach WhatsApp API.";
         }
       }
 
-      setSentResult({ message: messageText, waFallbackUrl, sentWithQr, apiOk, apiError });
+      // If Meta API cannot send directly (e.g. test number #131030 not in allowed list),
+      // immediately open the member's WhatsApp chat with the pre-filled message & UPI details.
+      if (!apiOk && waDigits.length >= 10) {
+        window.open(waFallbackUrl, "_blank", "noopener,noreferrer");
+      }
+
+      setSentResult({ message: messageText + upiBlock, waFallbackUrl, sentWithQr, apiOk, apiError });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
     } finally {

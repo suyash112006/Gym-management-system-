@@ -117,7 +117,20 @@ export function SendWhatsAppModal({
         messageId?: string | null;
       };
       if (!res.ok || !json.ok) {
-        setError(json.error || "Could not send WhatsApp message.");
+        // Fallback: open the member's WhatsApp chat directly with the message pre-filled.
+        const fallbackDigits = member.phone.replace(/\D/g, "");
+        if (fallbackDigits.length >= 10) {
+          window.open(
+            `https://wa.me/${fallbackDigits}?text=${encodeURIComponent(text.trim())}`,
+            "_blank",
+            "noopener,noreferrer",
+          );
+        }
+        setError(
+          json.error
+            ? `${json.error} — Opened WhatsApp chat directly so you can tap Send.`
+            : "Opened WhatsApp chat directly so you can tap Send.",
+        );
         return;
       }
       setSentInfo({ withQr: Boolean(json.sentWithQr), id: json.messageId ?? null });
