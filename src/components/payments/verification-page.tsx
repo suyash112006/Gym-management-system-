@@ -1,7 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, QrCode, Send, ShieldAlert, UserRoundPlus, XCircle } from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, CheckCircle2, ClipboardCheck, QrCode, Send, ShieldAlert, UserRoundPlus, XCircle } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
 import { Avatar, Button, EmptyState, MetricCard, SectionHeading, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
@@ -144,6 +145,11 @@ export function VerificationPage() {
           <p className="page-subtitle">Send payment QR links to newly registered members and activate them once payment is verified.</p>
         </div>
         <div className="page-actions">
+          <Link href="/payments">
+            <Button variant="outline">
+              <ArrowLeft size={15} /> Back to Payments
+            </Button>
+          </Link>
           <span className="demo-note">
             <ShieldAlert size={14} /> {counts.waiting} waiting review
           </span>

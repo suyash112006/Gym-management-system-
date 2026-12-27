@@ -4,6 +4,7 @@ import { FormEvent, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   CalendarClock,
   CalendarDays,
   CheckCircle2,
@@ -101,17 +102,65 @@ export function MembersPage() {
           <h1 className="page-title" style={{ marginTop: 10 }}>Members</h1>
           <p className="page-subtitle">Manage registrations, active memberships, and member history from one place.</p>
         </div>
-        <div className="page-actions">
-          <Link href="/plans">
-            <Button variant="outline">
-              <ClipboardCheck size={15} /> Plans{activePlansCount > 0 ? ` (${activePlansCount})` : ""}
-            </Button>
-          </Link>
-          <Button onClick={() => setAddOpen(true)}>
-            <UserRoundPlus size={15} /> Add member
-          </Button>
-        </div>
       </header>
+
+      {/* High-visibility dual action strip matching Payments page */}
+      <section
+        className="grid grid-cols-1 gap-3.5 md:grid-cols-2 bento-enter bento-delay-1"
+        aria-label="Primary member actions"
+      >
+        <Link
+          href="/plans"
+          className="group relative flex items-center justify-between gap-4 overflow-hidden rounded-2xl border border-[#2A3036] bg-[#14181C] p-4 transition-all duration-200 hover:-translate-y-0.5 hover:border-[#3A434D] hover:bg-[#181D22] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C6F135] sm:p-5"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl border border-[#22C55E]/30 bg-[#22C55E]/12 text-[#22C55E]">
+              <ClipboardCheck size={22} />
+            </div>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <strong className="text-[15px] font-extrabold tracking-[-0.015em] text-[#F5F7F2]">
+                  Membership Plans
+                </strong>
+                <span className="inline-flex items-center rounded-full border border-[#22C55E]/30 bg-[#22C55E]/10 px-2.5 py-0.5 text-[10.5px] font-bold text-[#22C55E] tabular-nums">
+                  {activePlansCount} active
+                </span>
+              </div>
+              <p className="mt-0.5 text-[12.5px] leading-snug text-[#A1A8AE]">
+                Manage tiers, durations &amp; pricing for public signup
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-[#2A3036] bg-[#1C2228] px-3 py-2 text-[12px] font-bold text-[#F5F7F2] transition-transform duration-200 group-hover:translate-x-0.5">
+            <span className="hidden sm:inline">Manage</span>
+            <ArrowRight size={15} />
+          </span>
+        </Link>
+
+        <button
+          type="button"
+          onClick={() => setAddOpen(true)}
+          className="group flex cursor-pointer items-center justify-between gap-4 rounded-2xl border border-[#C6F135] bg-[#C6F135] p-4 text-left text-[#0B0D0F] shadow-[0_14px_34px_-12px_rgba(198,241,53,0.38)] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#d2f55c] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F5F7F2] sm:p-5"
+        >
+          <div className="flex min-w-0 items-center gap-3.5">
+            <div className="grid size-12 shrink-0 place-items-center rounded-xl bg-[#0B0D0F]/12 text-[#0B0D0F]">
+              <UserRoundPlus size={22} />
+            </div>
+            <div className="min-w-0">
+              <strong className="block text-[15px] font-extrabold tracking-[-0.015em] text-[#0B0D0F]">
+                Add New Member
+              </strong>
+              <p className="mt-0.5 text-[12.5px] font-medium leading-snug text-[#0B0D0F]/75">
+                Enroll a member manually &amp; send UPI QR payment link
+              </p>
+            </div>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-[#0B0D0F] px-3 py-2 text-[12px] font-bold text-[#C6F135] transition-transform duration-200 group-hover:translate-x-0.5">
+            <span className="hidden sm:inline">Add</span>
+            <ArrowRight size={15} />
+          </span>
+        </button>
+      </section>
 
       <section className="metrics-grid bento-enter bento-delay-1" aria-label="Member summary metrics">
         <MetricCard
