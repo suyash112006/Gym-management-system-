@@ -284,19 +284,14 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
         : displayMessage;
       const finalWaUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(fallbackBody)}`;
 
-      // Open the member's WhatsApp chat directly in one click.
+      // Close the modal immediately and open the member's WhatsApp chat directly (no second card).
+      closeAll();
       if (member?.phone) {
-        window.open(finalWaUrl, "_blank", "noopener,noreferrer");
+        const win = window.open(finalWaUrl, "_blank", "noopener,noreferrer");
+        if (!win) {
+          window.location.assign(finalWaUrl);
+        }
       }
-
-      setSentResult({
-        message: displayMessage,
-        waFallbackUrl: finalWaUrl,
-        qrUrl,
-        sentWithQr,
-        apiOk,
-        apiError,
-      });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
     } finally {
