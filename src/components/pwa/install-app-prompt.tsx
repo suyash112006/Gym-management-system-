@@ -9,6 +9,8 @@ interface BeforeInstallPromptEvent extends Event {
 }
 
 const DISMISS_KEY = "plexus-pwa-install-dismissed";
+const VERSION_KEY = "plexus-app-version";
+const RELOAD_GUARD_KEY = "plexus-app-reloaded-version";
 
 export function InstallAppPrompt() {
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -17,42 +19,89 @@ export function InstallAppPrompt() {
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
+    let active = true;
+    let reloading = false;
+    let swReg: ServiceWorkerRegistration | null = null;
+
+    async function checkLiveVersion() {
+      try {
+        const res = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const json = (await res.json()) as { version?: string };
+        const remoteVersion = json.version?.trim();
+        if (!remoteVersion || remoteVersion === "local-dev") return;
+
+        const savedVersion = window.localStorage.getItem(VERSION_KEY);
+        if (!savedVersion) {
+          window.localStorage.setItem(VERSION_KEY, remoteVersion);
+          return;
+        }
+
+        if (savedVersion !== remoteVersion && window.sessionStorage.getItem(RELOAD_GUARD_KEY) !== remoteVersion) {
+          window.localStorage.setItem(VERSION_KEY, remoteVersion);
+          window.sessionStorage.setItem(RELOAD_GUARD_KEY, remoteVersion);
+
+          if ("caches" in window) {
+            const keys = await window.caches.keys();
+            await Promise.all(keys.map((k) => window.caches.delete(k)));
+          }
+          if (swReg) {
+            await swReg.update().catch(() => undefined);
+            swReg.waiting?.postMessage({ type: "SKIP_WAITING" });
+          }
+          if (!reloading) {
+            reloading = true;
+            window.location.reload();
+          }
+        }
+      } catch {
+        // Ignore offline/network errors during version check.
+      }
+    }
+
+    const onVisible = () => {
+      if (document.visibilityState === "visible") {
+        void swReg?.update().catch(() => undefined);
+        void checkLiveVersion();
+      }
+    };
+
+    const onControllerChange = () => {
+      if (reloading) return;
+      reloading = true;
+      window.location.reload();
+    };
+
     // Register service worker safely on HTTPS / localhost and auto-check for updates.
     if ("serviceWorker" in navigator) {
-      let reloading = false;
-      navigator.serviceWorker.addEventListener("controllerchange", () => {
-        if (reloading) return;
-        reloading = true;
-        window.location.reload();
-      });
+      navigator.serviceWorker.addEventListener("controllerchange", onControllerChange);
 
       void navigator.serviceWorker
         .register("/sw.js", { updateViaCache: "none" })
         .then((reg) => {
-          void reg.update();
-          const onVisible = () => {
-            if (document.visibilityState === "visible") {
-              void reg.update();
-            }
-          };
-          document.addEventListener("visibilitychange", onVisible);
+          if (!active) return;
+          swReg = reg;
+          void reg.update().catch(() => undefined);
+          reg.waiting?.postMessage({ type: "SKIP_WAITING" });
         })
         .catch(() => undefined);
     }
+
+    void checkLiveVersion();
+    document.addEventListener("visibilitychange", onVisible);
 
     const isStandalone =
       window.matchMedia("(display-mode: standalone)").matches ||
       (window.navigator as Navigator & { standalone?: boolean }).standalone === true;
 
-    if (isStandalone) return;
-
-    try {
-      if (window.sessionStorage.getItem(DISMISS_KEY) === "1") return;
-    } catch {
-      // ignore storage errors
+    let skipInstallBanner = isStandalone;
+    if (!skipInstallBanner) {
+      try {
+        if (window.sessionStorage.getItem(DISMISS_KEY) === "1") skipInstallBanner = true;
+      } catch {
+        // ignore storage errors
+      }
     }
-
-    setDismissed(false);
 
     const handleBeforeInstall = (event: Event) => {
       event.preventDefault();
@@ -65,18 +114,26 @@ export function InstallAppPrompt() {
       setDismissed(true);
     };
 
-    window.addEventListener("beforeinstallprompt", handleBeforeInstall);
-    window.addEventListener("appinstalled", handleInstalled);
+    if (!skipInstallBanner) {
+      setDismissed(false);
+      window.addEventListener("beforeinstallprompt", handleBeforeInstall);
+      window.addEventListener("appinstalled", handleInstalled);
 
-    // Detect iOS Safari (no beforeinstallprompt event).
-    const ua = window.navigator.userAgent;
-    const isIos = /iPad|iPhone|iPod/.test(ua) && !("MSStream" in window);
-    const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
-    if (isIos && isSafari) {
-      setShowIosTip(true);
+      // Detect iOS Safari (no beforeinstallprompt event).
+      const ua = window.navigator.userAgent;
+      const isIos = /iPad|iPhone|iPod/.test(ua) && !("MSStream" in window);
+      const isSafari = /Safari/.test(ua) && !/CriOS|FxiOS|EdgiOS/.test(ua);
+      if (isIos && isSafari) {
+        setShowIosTip(true);
+      }
     }
 
     return () => {
+      active = false;
+      document.removeEventListener("visibilitychange", onVisible);
+      if ("serviceWorker" in navigator) {
+        navigator.serviceWorker.removeEventListener("controllerchange", onControllerChange);
+      }
       window.removeEventListener("beforeinstallprompt", handleBeforeInstall);
       window.removeEventListener("appinstalled", handleInstalled);
     };

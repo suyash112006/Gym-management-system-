@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Bell, BellOff, CheckCircle2, Send } from "lucide-react";
+import { Bell, BellOff, CheckCircle2, RefreshCw, Send } from "lucide-react";
 import { Button, SectionHeading } from "@/components/ui";
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
@@ -21,6 +21,7 @@ export function PushNotificationCard() {
   const [subscribed, setSubscribed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [notice, setNotice] = useState<{ tone: "ok" | "err"; text: string } | null>(null);
 
   const vapidKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
@@ -125,10 +126,34 @@ export function PushNotificationCard() {
     }
   }
 
+  async function forceUpdateApp() {
+    setUpdating(true);
+    setNotice(null);
+    try {
+      if ("caches" in window) {
+        const keys = await window.caches.keys();
+        await Promise.all(keys.map((k) => window.caches.delete(k)));
+      }
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update()));
+      }
+      const res = await fetch(`/api/version?t=${Date.now()}`, { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { version?: string };
+        if (json.version) window.localStorage.setItem("plexus-app-version", json.version);
+      }
+      window.location.reload();
+    } catch {
+      setUpdating(false);
+      setNotice({ tone: "err", text: "Could not check for updates right now." });
+    }
+  }
+
   return (
     <section className="card settings-panel" style={{ marginTop: 18 }}>
       <SectionHeading
-        title="Push notifications"
+        title="Push notifications & app updates"
         description="Get instant alerts on your phone & desktop for new members, payment submissions, 3-day expiry warnings, and expiry day reminders."
       />
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
@@ -146,6 +171,9 @@ export function PushNotificationCard() {
             <Bell size={15} /> Enable push notifications
           </Button>
         )}
+        <Button type="button" variant="outline" loading={updating} onClick={() => void forceUpdateApp()}>
+          <RefreshCw size={14} /> Refresh app update
+        </Button>
       </div>
       {notice ? (
         <p className={notice.tone === "err" ? "notice notice-danger" : "notice"} style={{ marginTop: 12 }}>

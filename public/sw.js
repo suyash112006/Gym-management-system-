@@ -1,7 +1,8 @@
 // Plexus Fitness OS — Service Worker for PWA Installability & Web Push Notifications
-// Network-first for HTML navigations so installed mobile apps always get latest updates.
+// Network-first (no-store) for HTML navigations AND Next.js RSC payloads so
+// installed mobile apps always receive every Vercel deployment immediately.
 
-const CACHE_NAME = "plexus-shell-v3";
+const CACHE_NAME = "plexus-shell-v4";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
@@ -24,14 +25,25 @@ self.addEventListener("activate", (event) => {
   );
 });
 
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
+});
+
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
 
-  // Always fetch fresh HTML pages from the network so mobile PWA sees every Vercel update.
-  if (request.mode === "navigate") {
+  // Always fetch fresh HTML pages AND Next.js App Router RSC payloads from network.
+  const isRsc =
+    url.searchParams.has("_rsc") ||
+    request.headers.get("rsc") === "1" ||
+    request.headers.get("next-router-state-tree") !== null;
+
+  if (request.mode === "navigate" || isRsc) {
     event.respondWith(
       fetch(request, { cache: "no-store" }).catch(async () => {
         const cached = await caches.match(request);
