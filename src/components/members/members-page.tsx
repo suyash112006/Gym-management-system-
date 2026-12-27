@@ -25,7 +25,6 @@ import { StyledSelect } from "@/components/ui/styled-select";
 import { SendWhatsAppModal } from "@/components/members/send-whatsapp-modal";
 import type { Member, MemberStatus, Membership, Plan } from "@/lib/types";
 import { cn, formatCurrency, formatDate, memberStatusTone, statusLabel } from "@/lib/utils";
-import { openWhatsAppDirect } from "@/lib/open-whatsapp";
 import { useLocalToday } from "@/lib/client-hooks";
 
 const statuses: MemberStatus[] = ["ACTIVE", "PENDING_PAYMENT", "EXPIRING_SOON", "EXPIRED", "SUSPENDED", "CANCELLED"];
@@ -275,28 +274,9 @@ export function MembersPage() {
                         <StatusBadge status={member.status} tone={memberStatusTone(member.status)} />
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        <div className="row-actions">
-                          <a
-                            href={`tel:${member.phone.replaceAll(" ", "")}`}
-                            className="row-icon-btn row-icon-btn-call"
-                            title={`Call ${member.fullName}`}
-                            aria-label={`Call ${member.fullName}`}
-                          >
-                            <Phone size={14} />
-                          </a>
-                          <button
-                            type="button"
-                            className="row-icon-btn row-icon-btn-whatsapp"
-                            title={`Send WhatsApp to ${member.fullName}`}
-                            aria-label={`Send WhatsApp to ${member.fullName}`}
-                            onClick={() => setSendTarget({ member, membership, plan })}
-                          >
-                            <Send size={13} />
-                          </button>
-                          <button type="button" className="table-action" style={{ marginLeft: 4 }} onClick={() => setSelected(member)}>
-                            View
-                          </button>
-                        </div>
+                        <button type="button" className="table-action" onClick={() => setSelected(member)}>
+                          View
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -325,26 +305,9 @@ export function MembersPage() {
                         {membership ? `Ends ${formatDate(membership.endDate)}` : "No membership"} · Joined {formatDate(member.joinedAt)}
                       </span>
                     </div>
-                    <div className="row-actions">
-                      <a
-                        href={`tel:${member.phone.replaceAll(" ", "")}`}
-                        className="row-icon-btn row-icon-btn-call"
-                        aria-label={`Call ${member.fullName}`}
-                      >
-                        <Phone size={14} />
-                      </a>
-                      <button
-                        type="button"
-                        className="row-icon-btn row-icon-btn-whatsapp"
-                        aria-label={`Send WhatsApp to ${member.fullName}`}
-                        onClick={() => setSendTarget({ member, membership, plan })}
-                      >
-                        <Send size={13} />
-                      </button>
-                      <Button size="sm" variant="outline" onClick={() => setSelected(member)}>
-                        View
-                      </Button>
-                    </div>
+                    <Button size="sm" variant="outline" onClick={() => setSelected(member)}>
+                      View
+                    </Button>
                   </div>
                 </article>
               ))}
@@ -372,7 +335,14 @@ export function MembersPage() {
       </section>
 
       <MemberForm open={addOpen} onClose={() => setAddOpen(false)} onSubmit={onCreate} />
-      <MemberDetails member={selected} onClose={() => setSelected(null)} />
+      <MemberDetails
+        member={selected}
+        onClose={() => setSelected(null)}
+        onOpenWhatsApp={(target) => {
+          setSelected(null);
+          setSendTarget(target);
+        }}
+      />
       <SendWhatsAppModal
         open={Boolean(sendTarget)}
         onClose={() => setSendTarget(null)}
@@ -480,7 +450,15 @@ function MemberForm({
   );
 }
 
-function MemberDetails({ member, onClose }: { member: Member | null; onClose: () => void }) {
+function MemberDetails({
+  member,
+  onClose,
+  onOpenWhatsApp,
+}: {
+  member: Member | null;
+  onClose: () => void;
+  onOpenWhatsApp: (target: { member: Member; membership?: Membership; plan?: Plan }) => void;
+}) {
   const { data, updateMemberStatus } = useGymStore();
   if (!member) return null;
   const memberships = data.memberships.filter((item) => item.memberId === member.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -555,7 +533,7 @@ function MemberDetails({ member, onClose }: { member: Member | null; onClose: ()
           <a href={`tel:${member.phone.replaceAll(" ", "")}`}>
             <Button variant="outline" type="button"><Phone size={15} /> Call member</Button>
           </a>
-          <Button variant="outline" type="button" onClick={() => openWhatsAppDirect(member.phone)}>
+          <Button variant="outline" type="button" onClick={() => onOpenWhatsApp({ member, membership: current, plan })}>
             <Send size={15} /> WhatsApp
           </Button>
           <Button type="button" onClick={onClose}>Done</Button>
