@@ -28,7 +28,7 @@ async function getGymQrDetails(gymName?: string) {
 
     const query = supabase
       .from("payment_settings")
-      .select("upi_enabled, upi_id, account_holder_name, instructions, qr_storage_path")
+      .select("gym_id, upi_enabled, upi_id, account_holder_name, instructions, qr_storage_path")
       .eq("upi_enabled", true);
 
     const { data: ps } = gymId
@@ -37,19 +37,20 @@ async function getGymQrDetails(gymName?: string) {
 
     if (!ps) return null;
 
-    let qrSignedUrl: string | undefined;
-    if (ps.qr_storage_path) {
-      const { data: signed } = await supabase.storage
-        .from("gym-payment-qr")
-        .createSignedUrl(ps.qr_storage_path as string, 3600);
-      qrSignedUrl = signed?.signedUrl;
-    }
+    const appBase = (
+      process.env.NEXT_PUBLIC_APP_URL || "https://gym-management-system-plum-mu.vercel.app"
+    ).replace(/\/$/, "");
+    const resolvedGymId = ps.gym_id as string;
+    const qrPublicPageUrl = ps.qr_storage_path ? `${appBase}/qr/${resolvedGymId}` : undefined;
+    const qrPublicImageUrl = ps.qr_storage_path ? `${appBase}/api/qr/${resolvedGymId}` : undefined;
 
     return {
+      gymId: resolvedGymId,
       upiId: (ps.upi_id as string | null) ?? undefined,
       accountHolderName: (ps.account_holder_name as string | null) ?? undefined,
       instructions: (ps.instructions as string | null) ?? undefined,
-      qrSignedUrl,
+      qrSignedUrl: qrPublicImageUrl,
+      qrPageUrl: qrPublicPageUrl,
     };
   } catch {
     return null;
@@ -93,11 +94,13 @@ export async function POST(request: Request) {
 
   let finalMessage = parsed.data.message.trim();
   let qrSignedUrl: string | undefined;
+  let qrPageUrl: string | undefined;
 
   if (parsed.data.includeQr) {
     const details = await getGymQrDetails(parsed.data.gymName);
     if (details) {
       qrSignedUrl = details.qrSignedUrl;
+      qrPageUrl = details.qrPageUrl;
       const extraLines: string[] = [];
       if (details.accountHolderName && !finalMessage.includes(details.accountHolderName)) {
         extraLines.push(`- Account: ${details.accountHolderName}`);
@@ -154,6 +157,7 @@ export async function POST(request: Request) {
           ok: false,
           error: json.error?.message || `Meta API returned HTTP ${res.status}.`,
           qrSignedUrl: qrSignedUrl ?? null,
+          qrPageUrl: qrPageUrl ?? null,
           finalMessage,
         },
         { status: 502 },
@@ -164,6 +168,7 @@ export async function POST(request: Request) {
       ok: true,
       sentWithQr: useImage,
       qrSignedUrl: qrSignedUrl ?? null,
+      qrPageUrl: qrPageUrl ?? null,
       finalMessage,
       messageId: json.messages?.[0]?.id ?? null,
       status: res.status,

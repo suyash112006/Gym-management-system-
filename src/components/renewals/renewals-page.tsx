@@ -238,6 +238,7 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
       let sentWithQr = false;
       let apiError: string | undefined;
       let qrUrl: string | null = null;
+      let qrPageUrl: string | null = null;
       let displayMessage = messageText;
 
       if (member?.phone) {
@@ -257,10 +258,12 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             ok?: boolean;
             sentWithQr?: boolean;
             qrSignedUrl?: string | null;
+            qrPageUrl?: string | null;
             finalMessage?: string;
             error?: string;
           };
           qrUrl = json.qrSignedUrl ?? null;
+          qrPageUrl = json.qrPageUrl ?? null;
           if (json.finalMessage) displayMessage = json.finalMessage;
           if (res.ok && json.ok) {
             apiOk = true;
@@ -273,8 +276,11 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
         }
       }
 
-      const fallbackBody = qrUrl
-        ? `${displayMessage}\n\nUPI QR Code: ${qrUrl}`
+      const prettyQrLink = qrPageUrl
+        ? `${qrPageUrl}?name=${encodeURIComponent(member?.fullName ?? "")}&plan=${encodeURIComponent(planLabel)}&amount=${encodeURIComponent(amountText)}`
+        : qrUrl;
+      const fallbackBody = prettyQrLink
+        ? `${displayMessage}\n\nView & Scan UPI QR:\n${prettyQrLink}`
         : displayMessage;
       const finalWaUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(fallbackBody)}`;
 
