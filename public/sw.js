@@ -1,12 +1,15 @@
 // Plexus Fitness OS — Service Worker for PWA Installability & Web Push Notifications
-// Intentionally does NOT cache API responses, auth routes, or dynamic data.
+// Network-first for HTML navigations so installed mobile apps always get latest updates.
 
-const CACHE_NAME = "plexus-shell-v2";
+const CACHE_NAME = "plexus-shell-v3";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(["/icon.svg", "/icons/icon-192.png"])).catch(() => undefined),
+    caches
+      .open(CACHE_NAME)
+      .then((cache) => cache.addAll(["/icon.svg", "/icons/icon-192.png"]))
+      .catch(() => undefined),
   );
 });
 
@@ -26,6 +29,18 @@ self.addEventListener("fetch", (event) => {
   if (request.method !== "GET") return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+
+  // Always fetch fresh HTML pages from the network so mobile PWA sees every Vercel update.
+  if (request.mode === "navigate") {
+    event.respondWith(
+      fetch(request, { cache: "no-store" }).catch(async () => {
+        const cached = await caches.match(request);
+        return cached || Response.error();
+      }),
+    );
+    return;
+  }
+
   event.respondWith(
     fetch(request).catch(async () => {
       const cached = await caches.match(request);

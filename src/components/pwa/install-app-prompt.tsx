@@ -17,9 +17,27 @@ export function InstallAppPrompt() {
   const [installing, setInstalling] = useState(false);
 
   useEffect(() => {
-    // Register service worker safely on HTTPS / localhost.
+    // Register service worker safely on HTTPS / localhost and auto-check for updates.
     if ("serviceWorker" in navigator) {
-      void navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => {
+        if (reloading) return;
+        reloading = true;
+        window.location.reload();
+      });
+
+      void navigator.serviceWorker
+        .register("/sw.js", { updateViaCache: "none" })
+        .then((reg) => {
+          void reg.update();
+          const onVisible = () => {
+            if (document.visibilityState === "visible") {
+              void reg.update();
+            }
+          };
+          document.addEventListener("visibilitychange", onVisible);
+        })
+        .catch(() => undefined);
     }
 
     const isStandalone =
