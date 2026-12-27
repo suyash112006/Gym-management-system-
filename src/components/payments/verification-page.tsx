@@ -1,9 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CheckCircle2, ClipboardCheck, Eye, Search, ShieldAlert, XCircle } from "lucide-react";
+import { CheckCircle2, ClipboardCheck, Eye, QrCode, Search, Send, ShieldAlert, UserRoundPlus, XCircle } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
-import { Avatar, Button, EmptyState, MetricCard, Modal, StatusBadge } from "@/components/ui";
+import { Avatar, Button, EmptyState, MetricCard, Modal, SectionHeading, StatusBadge } from "@/components/ui";
 import { AnimatedNumber } from "@/components/ui/animated-number";
 import { StyledSelect } from "@/components/ui/styled-select";
 import type { PaymentSubmission } from "@/lib/types";
@@ -20,11 +20,93 @@ export function VerificationPage() {
   const [statusTab, setStatusTab] = useState<StatusTab>("ALL");
   const [dateFilter, setDateFilter] = useState<DateFilter>("ALL");
   const [selected, setSelected] = useState<PaymentSubmission | null>(null);
+  const [sendingMemberId, setSendingMemberId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ tone: "success" | "amber"; text: string } | null>(null);
 
   function showToast(tone: "success" | "amber", text: string) {
     setToast({ tone, text });
     window.setTimeout(() => setToast(null), 4500);
+  }
+
+  const pendingRegistrations = useMemo(() => {
+    const submittedInvoiceIds = new Set(
+      data.paymentSubmissions
+        .filter((s) => s.status === "PENDING_VERIFICATION" || s.status === "PAID")
+        .map((s) => s.invoiceId),
+    );
+    return data.members
+      .filter((m) => m.status === "PENDING_PAYMENT")
+      .map((member) => {
+        const invoice = data.invoices
+          .filter((inv) => inv.memberId === member.id && (inv.status === "PENDING" || inv.status === "PENDING_VERIFICATION" || inv.status === "OVERDUE"))
+          .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt))[0];
+        const membership = data.memberships
+          .filter((ms) => ms.memberId === member.id)
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+        const plan = data.plans.find((p) => p.id === (invoice?.planId ?? membership?.planId));
+        return { member, invoice, membership, plan };
+      })
+      .filter((item) => !item.invoice || !submittedInvoiceIds.has(item.invoice.id))
+      .sort((a, b) => b.member.joinedAt.localeCompare(a.member.joinedAt));
+  }, [data]);
+
+  async function sendRegistrationQr(entry: (typeof pendingRegistrations)[number]) {
+    const { member, invoice, plan } = entry;
+    setSendingMemberId(member.id);
+    const planName = plan?.name ?? "Membership";
+    const amountText = invoice
+      ? formatCurrency(invoice.amountPaise)
+      : plan
+        ? formatCurrency(plan.pricePaise)
+        : "₹1,500";
+    const invLabel = invoice ? ` (Invoice ${invoice.invoiceNumber})` : "";
+    const messageText = `Welcome to ${data.gym.name}, ${member.fullName}! Your ${planName} membership${invLabel} is received. Amount: ${amountText}. Please scan the UPI QR below to complete payment and reply with your UTR screenshot to activate.`;
+    const waDigits = member.phone.replace(/\D/g, "");
+
+    let qrPageUrl: string | null = null;
+    let displayMessage = messageText;
+    let apiSent = false;
+
+    try {
+      const res = await fetch("/api/whatsapp/send-member", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          phone: member.phone,
+          memberName: member.fullName,
+          message: messageText,
+          includeQr: true,
+          gymName: data.gym.name,
+        }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        qrPageUrl?: string | null;
+        finalMessage?: string;
+      };
+      qrPageUrl = json.qrPageUrl ?? null;
+      if (json.finalMessage) displayMessage = json.finalMessage;
+      apiSent = Boolean(res.ok && json.ok);
+    } catch {
+      // Fall through to opening WhatsApp directly.
+    }
+
+    const prettyQrLink = qrPageUrl
+      ? `${qrPageUrl}?name=${encodeURIComponent(member.fullName)}&plan=${encodeURIComponent(planName)}&amount=${encodeURIComponent(amountText)}`
+      : null;
+    const finalText = prettyQrLink
+      ? `${displayMessage}\n\nView & Scan UPI QR:\n${prettyQrLink}`
+      : displayMessage;
+    const waUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(finalText)}`;
+
+    setSendingMemberId(null);
+    if (apiSent) {
+      showToast("success", `Payment QR sent on WhatsApp to ${member.fullName}!`);
+    } else {
+      const win = window.open(waUrl, "_blank", "noopener,noreferrer");
+      if (!win) window.location.assign(waUrl);
+      showToast("amber", `Opened WhatsApp chat for ${member.fullName} with QR link.`);
+    }
   }
 
   const counts = useMemo(() => {
@@ -88,6 +170,69 @@ export function VerificationPage() {
         <ShieldAlert size={16} />
         A UTR or screenshot is only member-submitted information. Approval is deliberately manual; verify the transaction in your bank or UPI statement first.
       </div>
+
+      {pendingRegistrations.length > 0 ? (
+        <section className="card card-pad bento-enter bento-delay-2" style={{ display: "grid", gap: 14 }}>
+          <SectionHeading
+            title="New registrations awaiting QR & payment"
+            description="Review newly registered members and send their UPI QR payment link directly on WhatsApp."
+            action={
+              <span className="demo-note">
+                <UserRoundPlus size={13} /> {pendingRegistrations.length} new
+              </span>
+            }
+          />
+          <div style={{ display: "grid", gap: 10 }}>
+            {pendingRegistrations.map((entry) => {
+              const { member, invoice, plan } = entry;
+              const amountText = invoice
+                ? formatCurrency(invoice.amountPaise)
+                : plan
+                  ? formatCurrency(plan.pricePaise)
+                  : "—";
+              return (
+                <div
+                  key={member.id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    padding: "12px 14px",
+                    borderRadius: 12,
+                    background: "var(--surface-well)",
+                    border: "1px solid var(--border)",
+                  }}
+                >
+                  <div className="table-person" style={{ minWidth: 200 }}>
+                    <Avatar name={member.fullName} color={member.avatarColor} />
+                    <div>
+                      <strong style={{ display: "block", fontSize: 13, color: "var(--ink)" }}>
+                        {member.fullName}
+                      </strong>
+                      <small style={{ color: "var(--ink-faint)", fontSize: 11.5 }}>
+                        {member.phone} · {plan?.name ?? "Plan"} · {amountText}
+                        {invoice ? ` · ${invoice.invoiceNumber}` : ""}
+                      </small>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                    <StatusBadge status="PENDING_PAYMENT" tone="warning" />
+                    <Button
+                      size="sm"
+                      loading={sendingMemberId === member.id}
+                      onClick={() => void sendRegistrationQr(entry)}
+                    >
+                      <QrCode size={13} /> Send QR on WhatsApp <Send size={12} />
+                    </Button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      ) : null}
 
       <section className="card bento-enter bento-delay-3" style={{ overflow: "hidden" }}>
         <div className="filters" style={{ justifyContent: "space-between" }}>
