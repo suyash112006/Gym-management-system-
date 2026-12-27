@@ -329,44 +329,26 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             ) : null}
             <div>{sentResult.message}</div>
           </div>
-          <div className="form-actions" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+          <div className="form-actions" style={{ justifyContent: "space-between", alignItems: "center", gap: 10 }}>
             <Button type="button" variant="outline" onClick={closeAll}>
               Done
             </Button>
-            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-              {sentResult.qrUrl ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    void (async () => {
-                      try {
-                        const res = await fetch(sentResult.qrUrl!);
-                        const blob = await res.blob();
-                        const file = new File([blob], "upi-qr.png", { type: blob.type || "image/png" });
-                        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-                          await navigator.share({ files: [file], text: sentResult.message });
-                          return;
-                        }
-                      } catch {
-                        // Fall through to opening WhatsApp link.
-                      }
-                      window.open(sentResult.waFallbackUrl, "_blank", "noopener,noreferrer");
-                    })();
-                  }}
-                >
-                  Share QR + text
-                </Button>
-              ) : null}
-              <a
-                href={sentResult.waFallbackUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="button button-primary"
-              >
-                <Send size={14} /> Send to WhatsApp
-              </a>
-            </div>
+            <a
+              href={sentResult.waFallbackUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="button button-primary"
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                padding: "0 18px",
+                whiteSpace: "nowrap",
+              }}
+            >
+              <Send size={14} /> Send to WhatsApp
+            </a>
           </div>
         </div>
       ) : (
