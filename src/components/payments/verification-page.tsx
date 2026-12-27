@@ -188,17 +188,87 @@ export function VerificationPage() {
       </div>
 
       {pendingRegistrations.length > 0 ? (
-        <section className="card card-pad bento-enter bento-delay-2" style={{ display: "grid", gap: 14 }}>
-          <SectionHeading
-            title="New registrations awaiting QR & payment"
-            description="Review newly registered members and send their UPI QR payment link directly on WhatsApp."
-            action={
-              <span className="demo-note">
-                <UserRoundPlus size={13} /> {pendingRegistrations.length} new
-              </span>
-            }
-          />
-          <div style={{ display: "grid", gap: 10 }}>
+        <section className="card bento-enter bento-delay-2" style={{ overflow: "hidden" }}>
+          <div style={{ padding: "18px 20px 10px" }}>
+            <SectionHeading
+              title="New registrations awaiting QR & payment"
+              description="Review newly registered members and send their UPI QR payment link directly on WhatsApp."
+              action={
+                <span className="demo-note">
+                  <UserRoundPlus size={13} /> {pendingRegistrations.length} new
+                </span>
+              }
+            />
+          </div>
+
+          {/* Desktop Table View — matches all other pages */}
+          <div className="table-scroll desktop-table-view" style={{ padding: "0 20px 16px" }}>
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>Plan &amp; invoice</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th style={{ textAlign: "right" }}>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {pendingRegistrations.map((entry) => {
+                  const { member, invoice, plan } = entry;
+                  const amountText = invoice
+                    ? formatCurrency(invoice.amountPaise)
+                    : plan
+                      ? formatCurrency(plan.pricePaise)
+                      : "—";
+                  return (
+                    <tr key={member.id}>
+                      <td>
+                        <div className="table-person">
+                          <Avatar name={member.fullName} color={member.avatarColor} />
+                          <div>
+                            <strong style={{ display: "block", color: "var(--ink)" }}>{member.fullName}</strong>
+                            <small>{member.phone}</small>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <strong style={{ color: "var(--ink)" }}>{plan?.name ?? "Plan"}</strong>
+                        <span className="table-meta">{invoice?.invoiceNumber ?? "—"}</span>
+                      </td>
+                      <td style={{ fontVariantNumeric: "tabular-nums", fontWeight: 700, color: "#C6F135" }}>
+                        {amountText}
+                      </td>
+                      <td>
+                        <StatusBadge status="PENDING_PAYMENT" tone="warning" />
+                      </td>
+                      <td style={{ textAlign: "right" }}>
+                        <div style={{ display: "inline-flex", alignItems: "center", gap: 8, justifyContent: "flex-end" }}>
+                          <Button
+                            size="sm"
+                            loading={sendingMemberId === member.id}
+                            onClick={() => void sendRegistrationQr(entry)}
+                          >
+                            <QrCode size={13} /> Send QR on WhatsApp
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => verifyAndActivate(entry)}
+                          >
+                            <CheckCircle2 size={13} /> Verify &amp; Activate
+                          </Button>
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Stacked Card View */}
+          <div className="mobile-record-list">
             {pendingRegistrations.map((entry) => {
               const { member, invoice, plan } = entry;
               const amountText = invoice
