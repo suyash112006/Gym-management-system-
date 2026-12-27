@@ -99,12 +99,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     width: 0,
     ready: false,
   });
-  const [sliderMoving, setSliderMoving] = useState(false);
-  const [sliderDir, setSliderDir] = useState<"left" | "right">("right");
-  const prevIndexRef = useRef<number>(-1);
   const dockRef = useRef<HTMLElement>(null);
   const dockItemRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
-  const moveTimerRef = useRef<number | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const { data } = useGymStore();
   const pending = data.paymentSubmissions.filter((submission) => submission.status === "PENDING_VERIFICATION").length;
@@ -121,17 +117,8 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
     mobileDockNav.find((item) => isNavActive(pathname, item.href, item.matchPrefixes))?.href ??
     "/dashboard";
 
-  // Smoothly measure & glide the shared liquid pill whenever the active tab or layout changes.
+  // Measure & move the shared active pill cleanly whenever the active tab changes.
   useEffect(() => {
-    const activeIndex = mobileDockNav.findIndex((item) => item.href === activeDockHref);
-    if (prevIndexRef.current !== -1 && activeIndex !== -1 && prevIndexRef.current !== activeIndex) {
-      setSliderDir(activeIndex > prevIndexRef.current ? "right" : "left");
-      setSliderMoving(true);
-      if (moveTimerRef.current !== null) window.clearTimeout(moveTimerRef.current);
-      moveTimerRef.current = window.setTimeout(() => setSliderMoving(false), 520);
-    }
-    prevIndexRef.current = activeIndex;
-
     const measure = () => {
       const dockEl = dockRef.current;
       const itemEl = dockItemRefs.current[activeDockHref];
@@ -148,14 +135,9 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
     measure();
     const raf1 = window.requestAnimationFrame(measure);
-    const t1 = window.setTimeout(measure, 160);
-    const t2 = window.setTimeout(measure, 360);
-
     window.addEventListener("resize", measure);
     return () => {
       window.cancelAnimationFrame(raf1);
-      window.clearTimeout(t1);
-      window.clearTimeout(t2);
       window.removeEventListener("resize", measure);
     };
   }, [activeDockHref]);
@@ -318,23 +300,17 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
         <main className="page-content">{children}</main>
       </div>
 
-      {/* Mobile Floating Horizontal Apple-Fluid Liquid Navigation Dock */}
+      {/* Mobile Floating Horizontal Navigation Dock */}
       <nav ref={dockRef} className="mobile-floating-dock" aria-label="Mobile navigation">
         {sliderStyle.ready ? (
           <span
             aria-hidden="true"
-            className={cn(
-              "mobile-dock-slider",
-              sliderMoving && "mobile-dock-slider-moving",
-              sliderMoving && (sliderDir === "right" ? "mobile-dock-stretch-right" : "mobile-dock-stretch-left"),
-            )}
+            className="mobile-dock-slider"
             style={{
               width: `${sliderStyle.width}px`,
               transform: `translate3d(${sliderStyle.left}px, 0, 0)`,
             }}
-          >
-            <span className="mobile-dock-slider-sheen" />
-          </span>
+          />
         ) : null}
 
         {mobileDockNav.map((item) => {
