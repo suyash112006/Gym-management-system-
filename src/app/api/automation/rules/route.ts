@@ -4,6 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import { checkRateLimit, getClientIp } from "@/lib/security";
 import { getServiceRoleSupabaseClient } from "@/lib/supabase/server";
+import { sendPushToUserOrGym } from "@/lib/web-push";
 
 const ruleKeySchema = z.enum([
   "registrationConfirmation",
@@ -325,6 +326,26 @@ export async function POST(request: Request) {
     const waResult = targetPhone
       ? await sendDirectWhatsApp(targetPhone, rawMessage, paymentDetails?.qrSignedUrl)
       : { sent: false, status: 0 };
+
+    // Also deliver a native PWA push notification to subscribed owner/staff devices.
+    const pushTitleMap: Record<string, { title: string; url: string }> = {
+      registrationConfirmation: { title: "New Member Registration", url: "/members" },
+      paymentConfirmation: { title: "Payment Approved", url: "/payments" },
+      paymentRejection: { title: "Payment Rejected", url: "/payments/verification" },
+      renewalReminder: { title: "Membership Expiring in 3 Days", url: "/renewals" },
+      expiryNotification: { title: "Membership Expired", url: "/renewals" },
+      dailyRevenueSummary: { title: "Daily Revenue Summary", url: "/reports" },
+    };
+    const pushMeta = pushTitleMap[key] ?? { title: "Plexus Fitness Alert", url: "/dashboard" };
+    void sendPushToUserOrGym(
+      {},
+      {
+        title: pushMeta.title,
+        body: rawMessage.replace(/\*/g, "").slice(0, 180),
+        url: pushMeta.url,
+        tag: `rule-${key}`,
+      },
+    ).catch(() => undefined);
 
     const logEntry: RuleLog = {
       id: `run_${Date.now()}`,

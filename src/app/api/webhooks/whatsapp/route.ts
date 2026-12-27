@@ -1,6 +1,7 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
 import { sha256Hex } from "@/lib/route-hash";
+import { sendPushToUserOrGym } from "@/lib/web-push";
 import { checkRateLimit, getClientIp } from "@/lib/security";
 
 const N8N_BASE = (process.env.N8N_WEBHOOK_BASE_URL || "http://localhost:5678").replace(/\/$/, "");
@@ -202,6 +203,15 @@ export async function POST(request: Request) {
         status: n8nRes.status,
         extractedUtr: utr,
       });
+      void sendPushToUserOrGym(
+        {},
+        {
+          title: isImage ? "New Payment Screenshot Received" : "New UTR Payment Message",
+          body: `From +${msg.from}${utr ? ` · UTR: ${utr}` : " · Tap to verify"}`,
+          url: "/payments/verification",
+          tag: `wa-pay-${msg.id}`,
+        },
+      ).catch(() => undefined);
     } catch {
       forwarded.push({ messageId: msg.id, n8nOk: false, status: 503 });
     }

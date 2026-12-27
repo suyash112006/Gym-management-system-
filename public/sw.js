@@ -1,12 +1,12 @@
-// Plexus Fitness OS — Minimal Service Worker for PWA Installability
+// Plexus Fitness OS — Service Worker for PWA Installability & Web Push Notifications
 // Intentionally does NOT cache API responses, auth routes, or dynamic data.
 
-const CACHE_NAME = "plexus-shell-v1";
+const CACHE_NAME = "plexus-shell-v2";
 
 self.addEventListener("install", (event) => {
   self.skipWaiting();
   event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(["/icon.svg"])).catch(() => undefined),
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(["/icon.svg", "/icons/icon-192.png"])).catch(() => undefined),
   );
 });
 
@@ -25,12 +25,64 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
   const url = new URL(request.url);
-  // Never intercept API calls, Supabase traffic, or cross-origin requests.
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   event.respondWith(
     fetch(request).catch(async () => {
       const cached = await caches.match(request);
       return cached || Response.error();
+    }),
+  );
+});
+
+self.addEventListener("push", (event) => {
+  let payload = {
+    title: "Plexus Fitness OS",
+    body: "You have a new gym notification.",
+    url: "/dashboard",
+    tag: "plexus-general",
+  };
+  try {
+    if (event.data) {
+      payload = { ...payload, ...event.data.json() };
+    }
+  } catch {
+    if (event.data) {
+      payload.body = event.data.text();
+    }
+  }
+
+  event.waitUntil(
+    self.registration.showNotification(payload.title, {
+      body: payload.body,
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
+      tag: payload.tag || "plexus-general",
+      renotify: true,
+      vibrate: [150, 80, 150],
+      data: { url: payload.url || "/dashboard" },
+    }),
+  );
+});
+
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const targetUrl = event.notification.data?.url || "/dashboard";
+
+  event.waitUntil(
+    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientList) => {
+      for (const client of clientList) {
+        if ("focus" in client) {
+          client.focus();
+          if ("navigate" in client) {
+            return client.navigate(targetUrl);
+          }
+          return client;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow(targetUrl);
+      }
+      return undefined;
     }),
   );
 });

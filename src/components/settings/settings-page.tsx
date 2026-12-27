@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import QRCode from "qrcode";
 import { Building2, Check, Copy, Download, ExternalLink, ImageUp, LockKeyhole, QrCode, Save, ShieldCheck, Upload, UserRound, WalletCards } from "lucide-react";
 import { useGymStore } from "@/components/providers/gym-store";
+import { PushNotificationCard } from "@/components/pwa/push-notification-card";
 import { hasSupabasePublicConfig } from "@/lib/env";
 import { getBrowserSupabaseClient } from "@/lib/supabase/client";
 import { Button, SectionHeading } from "@/components/ui";
@@ -67,7 +68,7 @@ export function SettingsPage() {
           {tab === "gym" ? <GymSettings onSaved={() => saved("Gym profile saved.")} /> : null}
           {tab === "payments" ? <PaymentSettings onSaved={() => saved("Payment settings saved.")} /> : null}
           {tab === "registration" ? <RegistrationSettings onSaved={() => saved("Registration link copied.")} /> : null}
-          {tab === "owner" ? <OwnerSettings onSaved={() => saved("Owner profile saved.")} /> : null}
+          {tab === "owner" ? <><OwnerSettings onSaved={() => saved("Owner profile saved.")} /><PushNotificationCard /></> : null}
         </div>
       </div>
     </div>
