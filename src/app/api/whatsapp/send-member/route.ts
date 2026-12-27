@@ -109,7 +109,7 @@ export async function POST(request: Request) {
         extraLines.push(`- Note: ${details.instructions}`);
       }
       if (extraLines.length > 0) {
-        finalMessage = `${finalMessage}\n\n💳 *UPI Payment Details*\n${extraLines.join("\n")}`;
+        finalMessage = `${finalMessage}\n\n*UPI Payment Details*\n${extraLines.join("\n")}`;
       }
     }
   }
@@ -150,7 +150,12 @@ export async function POST(request: Request) {
 
     if (!res.ok) {
       return Response.json(
-        { ok: false, error: json.error?.message || `Meta API returned HTTP ${res.status}.` },
+        {
+          ok: false,
+          error: json.error?.message || `Meta API returned HTTP ${res.status}.`,
+          qrSignedUrl: qrSignedUrl ?? null,
+          finalMessage,
+        },
         { status: 502 },
       );
     }
@@ -158,6 +163,8 @@ export async function POST(request: Request) {
     return Response.json({
       ok: true,
       sentWithQr: useImage,
+      qrSignedUrl: qrSignedUrl ?? null,
+      finalMessage,
       messageId: json.messages?.[0]?.id ?? null,
       status: res.status,
     });

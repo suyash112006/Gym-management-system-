@@ -195,6 +195,7 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
   const [sentResult, setSentResult] = useState<{
     message: string;
     waFallbackUrl: string;
+    qrUrl?: string | null;
     sentWithQr: boolean;
     apiOk: boolean;
     apiError?: string;
@@ -236,6 +237,8 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
       let apiOk = false;
       let sentWithQr = false;
       let apiError: string | undefined;
+      let qrUrl: string | null = null;
+      let displayMessage = messageText;
 
       if (member?.phone) {
         try {
@@ -253,8 +256,12 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
           const json = (await res.json().catch(() => ({}))) as {
             ok?: boolean;
             sentWithQr?: boolean;
+            qrSignedUrl?: string | null;
+            finalMessage?: string;
             error?: string;
           };
+          qrUrl = json.qrSignedUrl ?? null;
+          if (json.finalMessage) displayMessage = json.finalMessage;
           if (res.ok && json.ok) {
             apiOk = true;
             sentWithQr = Boolean(json.sentWithQr);
@@ -262,11 +269,23 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
             apiError = json.error || `WhatsApp API returned HTTP ${res.status}.`;
           }
         } catch {
-          apiError = "Could not reach WhatsApp API. Use the Open in WhatsApp button below.";
+          apiError = "Could not reach WhatsApp API. Use the Send to WhatsApp button below.";
         }
       }
 
-      setSentResult({ message: messageText, waFallbackUrl, sentWithQr, apiOk, apiError });
+      const fallbackBody = qrUrl
+        ? `${displayMessage}\n\nUPI QR Code: ${qrUrl}`
+        : displayMessage;
+      const finalWaUrl = `https://wa.me/${waDigits}?text=${encodeURIComponent(fallbackBody)}`;
+
+      setSentResult({
+        message: displayMessage,
+        waFallbackUrl: finalWaUrl,
+        qrUrl,
+        sentWithQr,
+        apiOk,
+        apiError,
+      });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Could not create renewal.");
     } finally {
@@ -289,21 +308,59 @@ function RenewalModal({ membership, onClose }: { membership: Membership | null; 
               Renewal invoice created. {sentResult.apiError}
             </div>
           )}
-          <div style={{ padding: "12px 14px", borderRadius: 12, background: "var(--surface-well)", border: "1px solid var(--border)", fontSize: 12.5, color: "var(--ink)", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
-            {sentResult.message}
+          <div style={{ display: "grid", gap: 10, padding: "12px 14px", borderRadius: 12, background: "var(--surface-well)", border: "1px solid var(--border)", fontSize: 12.5, color: "var(--ink)", whiteSpace: "pre-wrap", lineHeight: 1.5 }}>
+            {sentResult.qrUrl ? (
+              <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <img
+                  src={sentResult.qrUrl}
+                  alt="Gym UPI QR"
+                  style={{ width: 72, height: 72, borderRadius: 10, objectFit: "cover", border: "1px solid var(--border)", background: "#fff" }}
+                />
+                <span style={{ fontSize: 11.5, color: "var(--ink-soft)" }}>
+                  Your UPI QR image is attached below. On mobile, <strong>Share QR + text</strong> sends the actual photo into WhatsApp; on desktop, the link is included in the message.
+                </span>
+              </div>
+            ) : null}
+            <div>{sentResult.message}</div>
           </div>
-          <div className="form-actions" style={{ justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div className="form-actions" style={{ justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
             <Button type="button" variant="outline" onClick={closeAll}>
               Done
             </Button>
-            <a
-              href={sentResult.waFallbackUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="button button-primary"
-            >
-              <Send size={14} /> Send to WhatsApp
-            </a>
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+              {sentResult.qrUrl ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    void (async () => {
+                      try {
+                        const res = await fetch(sentResult.qrUrl!);
+                        const blob = await res.blob();
+                        const file = new File([blob], "upi-qr.png", { type: blob.type || "image/png" });
+                        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+                          await navigator.share({ files: [file], text: sentResult.message });
+                          return;
+                        }
+                      } catch {
+                        // Fall through to opening WhatsApp link.
+                      }
+                      window.open(sentResult.waFallbackUrl, "_blank", "noopener,noreferrer");
+                    })();
+                  }}
+                >
+                  Share QR + text
+                </Button>
+              ) : null}
+              <a
+                href={sentResult.waFallbackUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="button button-primary"
+              >
+                <Send size={14} /> Send to WhatsApp
+              </a>
+            </div>
           </div>
         </div>
       ) : (
